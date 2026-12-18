@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel.Composition;
+using System.Diagnostics;
+using Blish_HUD;
+using Blish_HUD.Controls;
+using Blish_HUD.Input;
+using Blish_HUD.Modules;
+using Blish_HUD.Settings;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
+using MountType = Gw2Sharp.Models.MountType;
+using Vk = Blish_HUD.Controls.Extern.VirtualKeyShort;
+using Output = Blish_HUD.Controls.Intern.Keyboard;
+
+namespace MountSelector
+{
+    internal sealed class Preferences
+    {
+        internal readonly SettingEntry<Trigger> Button;
+        internal readonly SettingEntry<WheelSize> Size;
+        internal readonly SettingEntry<MountList> List;
+        internal readonly SettingEntry<string> Layout;
+        internal readonly SettingEntry<bool> Motion;
+        internal readonly SettingEntry<bool> Contextual, CenterLast, ActionCamera;
+        internal readonly SettingEntry<string> QuickTap;
+        internal readonly SettingEntry<KeyBinding> Dismount;
+        internal readonly Dictionary<Mount, SettingEntry<KeyBinding>> KeysByMount = new Dictionary<Mount, SettingEntry<KeyBinding>>();
+        internal readonly Dictionary<Mount, SettingEntry<bool>> Manual = new Dictionary<Mount, SettingEntry<bool>>();
+
+        internal Preferences(SettingCollection settings)
+        {
+            Button = settings.DefineSetting("Button", Trigger.MiddleButton);
+            Size = settings.DefineSetting("Size", WheelSize.Regular);
+            List = settings.DefineSetting("List", MountList.Automatic);
+            Layout = settings.DefineSetting("WheelLayout", "");
+            Motion = settings.DefineSetting("Motion", true);
+            Contextual = settings.DefineSetting("Contextual", false);
+            QuickTap = settings.DefineSetting("QuickTap", "");
+            CenterLast = settings.DefineSetting("CenterLast", false);
+            ActionCamera = settings.DefineSetting("ActionCamera", false);
+            Dismount = settings.DefineSetting("Key_dismount", new KeyBinding(Keys.X));
+            foreach (var m in Mount.All)
+            {
+                Manual[m] = settings.DefineSetting("Show_" + m.Id, m.Art < 6);
+                // These are outputs, never global shortcut listeners.
+                KeysByMount[m] = settings.DefineSetting("Key_" + m.Id, new KeyBinding());
+            }
+        }
+
+        internal WheelLayout GetLayout(IReadOnlyCollection<string> account) =>
+            new WheelLayout(Layout.Value, List.Value == MountList.Automatic ? account : null, m => Manual[m].Value);
+
+        internal Hint Status(Mount mount) => Status(KeysByMount[mount].Value, mount);
+        internal Hint DismountStatus => Status(Dismount.Value, null);
+
+        // An individual GW2 shortcut toggles its own mount. Use the generic
+        // shortcut only when the current mount has no usable individual key.
+        internal KeyBinding Shortcut(Mount mount, bool dismount)
+        {
+            if (Status(mount) == Hint.Release) return KeysByMount[mount].Value;
+            return dismount && DismountStatus == Hint.Release ? Dismount.Value : null;
+        }
+
+        private Hint Status(KeyBinding key, Mount mount)
+        {
+            if (key.PrimaryKey == Keys.None) return Hint.SetKey;
+            if (!MountStroke.Supported(key)) return Hint.CheckKey;
+            foreach (var pair in KeysByMount)
+            {
+                var other = pair.Value.Value;
+                if (pair.Key != mount && other.PrimaryKey == key.PrimaryKey && other.ModifierKeys == key.ModifierKeys)
+                    return Hint.CheckKey;
+            }
+            return Hint.Release;
+        }
+    }
+
+    // One shortcut per input edge. A short, frame-based hold lets the game
+    // see it. Never queue another action or retry a failed toggle.
+    internal sealed class MountStroke
+    {
+        private readonly Vk[] _pressed = new Vk[4];
+        private int _count;
+        private double _release;
+        private IntPtr _window;
+        internal bool Active => _count > 0;
+        private bool SameGame => GameService.GameIntegration.Gw2Instance.Gw2IsRunning &&
+            _window != IntPtr.Zero && GameService.GameIntegration.Gw2Instance.Gw2WindowHandle == _window;
+
+        internal static bool Supported(KeyBinding binding)
+        {
+            var key = binding.PrimaryKey;
+            var mod = binding.ModifierKeys;
+            if ((mod & ~(ModifierKeys.Alt | ModifierKeys.Ctrl | ModifierKeys.Shift)) != 0 ||
+                (key == Keys.F4 && (mod & ModifierKeys.Alt) != 0)) return false;
+            return (key >= Keys.A && key <= Keys.Z) || (key >= Keys.D0 && key <= Keys.D9) ||
+                   (key >= Keys.F1 && key <= Keys.F12) || (key >= Keys.NumPad0 && key <= Keys.NumPad9) ||
+                    key == Keys.Add || key == Keys.Subtract || key == Keys.Multiply;
+        }
+
+        internal bool Begin(KeyBinding binding, double now)
+        {
+            if (Active || !Supported(binding)) return false;
+            var input = GameService.Input.Keyboard;
+            var mods = binding.ModifierKeys;
+            if (input.State.IsKeyDown(binding.PrimaryKey) || (input.ActiveModifiers & ~mods) != 0 ||
+                input.State.IsKeyDown(Keys.LeftWindows) || input.State.IsKeyDown(Keys.RightWindows)) return false;
+            _window = GameService.GameIntegration.Gw2Instance.Gw2WindowHandle;
+            if (!SameGame || !GameService.GameIntegration.Gw2Instance.Gw2HasFocus) return false;
+            var needed = mods & ~input.ActiveModifiers;
+            _release = now + 50;
+            if ((needed & ModifierKeys.Ctrl) != 0) Press(Vk.CONTROL);
+            if ((needed & ModifierKeys.Alt) != 0) Press(Vk.MENU);
+            if ((needed & ModifierKeys.Shift) != 0) Press(Vk.SHIFT);
+            Press((Vk)binding.PrimaryKey);
+            return Active;
+        }
+
+        private void Press(Vk key)
+        {
+            if (!SameGame) return;
+            _pressed[_count++] = key;
+            Output.Press(key);
+        }
+
+        internal void Finish(double now, bool cancel)
+        {
+            if (!Active || (!cancel && now < _release)) return;
+            while (_count > 0)
+            {
+                var key = _pressed[--_count];
+                if (SameGame) Output.Release(key);
+            }
+            _window = IntPtr.Zero;
+        }
+    }
+
+    [Export(typeof(Module))]
+    public sealed class MountModule : Module
+    {
+        private readonly Wheel _wheel = new Wheel();
+        private readonly MountContext _context = new MountContext();
+        private readonly MountStroke _stroke = new MountStroke();
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private Preferences _options;
+        private MountUnlocks _unlocks;
+        private WheelView _view;
+        private Trigger _trigger;
+        private Func<Mount[]> _roster;
+        private double _lastUpdate;
+        private bool _previousValid;
+        private readonly MountHistory _history = new MountHistory();
+
+        [ImportingConstructor]
+        public MountModule([Import("ModuleParameters")] ModuleParameters parameters) : base(parameters) { }
+
+        protected override void DefineSettings(SettingCollection settings) => _options = new Preferences(settings);
+
+        public override Blish_HUD.Graphics.UI.IView GetSettingsView() =>
+            new SelectorSettings(_options, () => _unlocks?.Current, () => _view?.Art);
+
+        protected override void OnModuleLoaded(EventArgs e)
+        {
+            _wheel.Cancel();
+            _previousValid = false;
+            _trigger = _options.Button.Value;
+            _roster = Roster;
+            _view = new WheelView(_wheel, ModuleParameters.ContentsManager);
+            base.OnModuleLoaded(e);
+        }
+
+        private Mount[] Roster()
+        {
+            var result = _options.GetLayout(_unlocks?.Current).Items;
+            if (result.Length == 0 && GameService.Gw2Mumble.PlayerCharacter.CurrentMount == MountType.None)
+                Notify(_unlocks?.Current?.Count == 0 ? "No mounts unlocked." : "Add a mount to the wheel.");
+            return _options.Contextual.Value ? _context.Filter(result) : result;
+        }
+
+        private static bool HasPlayer()
+        {
+            var game = GameService.GameIntegration.Gw2Instance;
+            var link = GameService.Gw2Mumble;
+            return game.Gw2IsRunning && game.Gw2HasFocus && game.IsInGame &&
+                   link.IsAvailable && link.Info.IsGameFocused && link.TimeSinceTick.TotalSeconds < .5;
+        }
+
+        private bool CanSelect()
+        {
+            var mouse = GameService.Input.Mouse;
+            // In Action Camera mode GW2 handles the physical button itself.
+            // Never treat a camera drag as the hidden reticle.
+            bool pointer = _options.ActionCamera.Value
+                ? mouse.State.LeftButton == ButtonState.Released && mouse.State.RightButton == ButtonState.Released
+                : mouse.CursorIsVisible;
+            return !GameService.Overlay.InterfaceHidden && !GameService.Gw2Mumble.UI.IsMapOpen &&
+                   pointer && !mouse.CameraDragging && !GameService.Input.Keyboard.TextFieldIsActive() &&
+                   !GameService.Input.Keyboard.State.IsKeyDown(Keys.Escape);
+        }
+
+        private MountType ObservePlayer(double now, bool ready)
+        {
+            var link = GameService.Gw2Mumble;
+            if (!ready)
+            {
+                _context.Reset();
+                return MountType.None;
+            }
+            var player = link.PlayerCharacter;
+            var riding = player.CurrentMount;
+            if (_history.Observe(player.Name, riding))
+            {
+                _context.Reset();
+                _wheel.Cancel();
+            }
+            if (_options.Contextual.Value)
+            {
+                var pos = player.Position;
+                _context.Update(now, link.CurrentMap.Id, link.CurrentMap.Type, pos.X, pos.Y, pos.Z);
+            }
+            else _context.Reset();
+            return riding;
+        }
+
+        private static void Notify(string message) =>
+            ScreenNotification.ShowNotification(message, ScreenNotification.NotificationType.Info, duration: 4);
+
+        protected override void Update(GameTime gameTime)
+        {
+            if (_view == null) return;
+            double now = _clock.Elapsed.TotalMilliseconds;
+            bool fresh = HasPlayer() && now - _lastUpdate < 500;
+            bool valid = fresh && CanSelect() && _trigger == _options.Button.Value;
+            _lastUpdate = now;
+            _trigger = _options.Button.Value;
+            _stroke.Finish(now, !valid);
+
+            if (_options.List.Value == MountList.Automatic)
+            {
+                if (_unlocks == null) _unlocks = new MountUnlocks(ModuleParameters.Gw2ApiManager);
+                _unlocks.Update();
+            }
+            else if (_unlocks != null)
+            {
+                _unlocks.Dispose();
+                _unlocks = null;
+            }
+
+            var mouse = GameService.Input.Mouse.State;
+            var held = (_trigger == Trigger.Mouse4 ? mouse.XButton1 :
+                        _trigger == Trigger.Mouse5 ? mouse.XButton2 : mouse.MiddleButton) == ButtonState.Pressed;
+            var screen = GameService.Graphics.SpriteScreen;
+            int size = (int)_options.Size.Value;
+            if (size < 380 || size > 580) size = 480;
+            // Mouse.Update can still report a stale button on the first frame
+            // after GW2 regains focus. Wait for a fresh up before arming.
+            bool ready = valid && !(GameService.Input.Mouse.ActiveControl is WheelEditor editor && editor.BlocksGameplay);
+            // Turning the camera must not erase a descent or an actual ride.
+            var riding = ObservePlayer(now, fresh);
+            var behavior = new WheelBehavior(_options.QuickTap.Value, _options.CenterLast.Value, _options.ActionCamera.Value);
+            var combat = fresh ? ReadCombat() : default;
+            var choice = _wheel.Step(ready && _previousValid, held, mouse.X, mouse.Y,
+                screen.Width, screen.Height, size, _roster, riding, now, behavior, _history.Last,
+                GameService.Input.Mouse.CursorIsVisible, _stroke.Active, combat);
+            _previousValid = ready;
+            var hint = _wheel.Highlight == null ? Hint.Choose :
+                combat.Blocks(_wheel.Highlight) ? Hint.InCombat : _options.Status(_wheel.Highlight);
+            _view.Display(now, hint, _options.Motion.Value, combat);
+            if (choice == null) return;
+
+            // A dismount is emitted on the down edge only. A ride requires
+            // button-up on foot. Recheck live state immediately before input.
+            bool dismount = riding != MountType.None;
+            if (!HasPlayer() || !CanSelect() || GameService.Gw2Mumble.PlayerCharacter.CurrentMount != riding ||
+                (!dismount && ReadCombat().Blocks(choice)))
+            {
+                _wheel.Cancel();
+                return;
+            }
+            var shortcut = _options.Shortcut(choice, dismount);
+            if (shortcut != null && _stroke.Begin(shortcut, now)) return;
+            _wheel.Cancel();
+            Notify(shortcut != null ? "Release other keys." :
+                dismount ? "Set a dismount key." :
+                _options.Status(choice) == Hint.SetKey ? $"Set a key for {choice.Name}." : $"Check the {choice.Name} key.");
+        }
+
+        private MountCombat ReadCombat() => new MountCombat(GameService.Gw2Mumble.PlayerCharacter.IsInCombat,
+            GameService.Gw2Mumble.CurrentMap.Type, _unlocks?.CombatLaunch);
+
+        protected override void Unload()
+        {
+            _previousValid = false;
+            _stroke.Finish(0, true);
+            _wheel.Cancel();
+            _context.Reset();
+            _history.Observe(null, MountType.None);
+            _view?.Dispose();
+            _view = null;
+            _unlocks?.Dispose();
+            _unlocks = null;
+        }
+    }
+}
