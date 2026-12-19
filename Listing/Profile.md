@@ -1,5 +1,7 @@
 **Hold middle mouse, point at a mount and release to ride.** Already mounted? Press to dismount. Keep holding to open the wheel and choose your next ride.
 
+![The pointer highlights the Griffon on the mount wheel under a starry sky in Guild Wars 2.](https://raw.githubusercontent.com/fguth/mount-wheel/main/Listing/griffon-hover.png)
+
 ### Set up in three steps
 
 1. In **Blish HUD → Settings → Module Repo**, find **Quoxdoo's Mount Wheel** and select **Install**. Under **Manage Modules**, select it and click **Enable Module**.

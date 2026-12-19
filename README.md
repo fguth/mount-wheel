@@ -1,8 +1,8 @@
 # Quoxdoo's Mount Wheel
 
-![A Griffon flies over a valley beside the six-mount wheel with Griffon selected.](Listing/wheel.jpg)
-
 **Hold middle mouse, point at a mount and release to ride.** Already mounted? Press to dismount. Keep holding to open the wheel and choose your next ride.
+
+![The pointer highlights the Griffon on the mount wheel under a starry sky in Guild Wars 2.](Listing/griffon-hover.png)
 
 ## Set up in three steps
 
