@@ -9,6 +9,7 @@ using Blish_HUD.Graphics.UI;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework;
 using Quoxdoo.UI;
+using Microsoft.Xna.Framework.Input;
 
 namespace MountSelector
 {
@@ -121,7 +122,7 @@ namespace MountSelector
                 Toggle("Last mount in center", 116, prefs.CenterLast,
                     "On foot, release in the center to ride again.");
                 Toggle("Action Camera", 174, prefs.ActionCamera,
-                    "Bind this button to Disable Action Camera in GW2.");
+                    "Bind your Hold key or button to Disable Action Camera in GW2.");
             }
 
             public override void UpdateContainer(GameTime gameTime)
@@ -173,7 +174,10 @@ namespace MountSelector
             private readonly Preferences _prefs;
             private readonly Dictionary<Mount, KeybindingAssigner> _edit = new Dictionary<Mount, KeybindingAssigner>();
             private readonly StandardButton _read, _apply, _cancel;
-            private readonly Label _status;
+            private readonly StandardButton _setKey;
+            private readonly Label _status, _help, _keyTip;
+            private readonly PixelDropdown _hold;
+            private KeybindingAssignmentWindow _capture;
             private readonly KeybindingAssigner _dismount;
             private readonly Func<IReadOnlyCollection<string>> _current;
             private IReadOnlyCollection<string> _account;
@@ -185,24 +189,35 @@ namespace MountSelector
                 _prefs = prefs;
                 _current = current;
                 Size = new Point(668, 236);
-                Choice("Hold", 10, 6, 150, new[] { "Middle mouse", "Mouse 4", "Mouse 5" },
-                    (int)prefs.Button.Value, i => prefs.Button.Value = (Trigger)i);
+                _hold = Choice("Hold", 10, 6, 150, new[] { "Middle mouse", "Mouse 4", "Mouse 5", "Keyboard" },
+                    (int)prefs.Button.Value, i =>
+                    {
+                        prefs.Button.Value = (Trigger)i;
+                        ShowHold();
+                        Validate();
+                    });
                 var sizes = new[] { WheelSize.Compact, WheelSize.Regular, WheelSize.Large };
                 Choice("Size", 209, 6, 115, new[] { "Compact", "Regular", "Large" },
                     Array.IndexOf(sizes, prefs.Size.Value), i => prefs.Size.Value = sizes[i]);
                 var motion = Check("Animate wheel", 10, 45, prefs.Motion.Value);
                 motion.CheckedChanged += (s, e) => prefs.Motion.Value = motion.Checked;
-                var help = Line(10, 76, 351, 52);
-                help.WrapText = true;
-                help.TextColor = new Color(226, 222, 205);
-                help.Text = "Press to dismount. Hold to switch.\nAim at a mount and release to ride.";
+                _help = Line(10, 76, 351, 52);
+                _help.WrapText = true;
+                _help.TextColor = new Color(226, 222, 205);
+                _help.Text = "Press to dismount. Hold to switch.\nAim at a mount and release to ride.";
+                _setKey = Button("Set hold key", 10, 74, 188, AssignHold);
+                _setKey.BasicTooltipText = "Choose one key without Ctrl, Alt or Shift.";
+                _keyTip = Line(10, 102, 351, 26);
+                _keyTip.TextColor = _help.TextColor;
+                _keyTip.Text = "Use a free key or Disable Action Camera.";
+                ShowHold();
                 _read = Button("Read latest export", 10, 137, 165, Read);
                 _read.BasicTooltipText = "Reads the newest GW2 Control Options export.";
                 _apply = Button("Apply", 181, 137, 86, () => Finish(true));
                 _cancel = Button("Cancel", 273, 137, 88, () => Finish(false));
                 _status = Line(10, 170, 351, 62);
                 _status.WrapText = true;
-                _status.Text = "Export from GW2 or double-click a key to edit.";
+                _status.Text = HoldProblem() ?? "Export from GW2 or double-click a key to edit.";
                 const int x = 377, row = 23;
                 for (int i = 0; i < MountBindings.ControlOrder.Length; i++)
                 {
@@ -213,14 +228,7 @@ namespace MountSelector
                         Location = new Point(x, y), Size = new Point(289, 21), NameWidth = 124,
                         KeyBindingName = m.Name, BasicTooltipText = "Double-click to match GW2.", Parent = this
                     };
-                    editor.BindingChanged += (s, e) =>
-                    {
-                        if (!_review)
-                        {
-                            prefs.KeysByMount[m].Value = Copy(editor.KeyBinding);
-                            Validate();
-                        }
-                    };
+                    editor.BindingChanged += (s, e) => EditShortcut(editor, prefs.KeysByMount[m]);
                     _edit[m] = editor;
                 }
                 _dismount = new KeybindingAssigner(Copy(prefs.Dismount.Value))
@@ -229,14 +237,53 @@ namespace MountSelector
                     KeyBindingName = "Mount/Dismount", Parent = this,
                     BasicTooltipText = "Fallback for mounts without a shortcut."
                 };
-                _dismount.BindingChanged += (s, e) =>
-                {
-                    if (_review) return;
-                    prefs.Dismount.Value = Copy(_dismount.KeyBinding);
-                    Validate();
-                };
+                _dismount.BindingChanged += (s, e) => EditShortcut(_dismount, prefs.Dismount);
                 _apply.Visible = _cancel.Visible = false;
                 Sync();
+            }
+
+            private string HoldProblem() => _prefs.Button.Value == Trigger.Keyboard
+                ? _prefs.HoldProblem(_prefs.HoldKey.Value) : null;
+
+            private void ShowHold()
+            {
+                _setKey.Visible = _keyTip.Visible = _prefs.Button.Value == Trigger.Keyboard;
+                _help.Visible = !_setKey.Visible;
+                var key = _prefs.HoldKey.Value;
+                _setKey.Text = WheelInput.SupportedHold(key)
+                    ? "Change key · " + KeysUtil.GetFriendlyName(key) : "Set hold key";
+            }
+
+            private void AssignHold()
+            {
+                if (_capture != null) return;
+                var dialog = new KeybindingAssignmentWindow("Hold", ModifierKeys.None, _prefs.HoldKey.Value)
+                    { Parent = GameService.Graphics.SpriteScreen };
+                _capture = dialog;
+                dialog.AssignmentCanceled += (s, e) => _capture = null;
+                dialog.AssignmentAccepted += (s, e) =>
+                {
+                    _capture = null;
+                    var key = dialog.PrimaryKey;
+                    if (dialog.ModifierKeys != ModifierKeys.None)
+                        _status.Text = "Choose one key without Ctrl, Alt or Shift.";
+                    else if (key != Keys.None && _prefs.HoldProblem(key) is string error)
+                        _status.Text = error;
+                    else
+                    {
+                        _prefs.HoldKey.Value = key;
+                        ShowHold();
+                        Validate();
+                    }
+                };
+                dialog.Show();
+            }
+
+            protected override void DisposeControl()
+            {
+                _capture?.Dispose();
+                _capture = null;
+                base.DisposeControl();
             }
 
             private void Sync()
@@ -254,10 +301,39 @@ namespace MountSelector
 
             private static KeyBinding Copy(KeyBinding key) => new KeyBinding(key.ModifierKeys, key.PrimaryKey);
 
+            private void EditShortcut(KeybindingAssigner editor, Blish_HUD.Settings.SettingEntry<KeyBinding> saved)
+            {
+                if (_review)
+                {
+                    CheckPreview();
+                    return;
+                }
+                if (UsesHold(editor))
+                {
+                    editor.KeyBinding = Copy(saved.Value);
+                    _status.Text = "Key already used for Hold. Choose another.";
+                    return;
+                }
+                saved.Value = Copy(editor.KeyBinding);
+                Validate();
+            }
+
+            private bool UsesHold(KeybindingAssigner editor) =>
+                _prefs.Button.Value == Trigger.Keyboard && _prefs.HoldKey.Value != Keys.None &&
+                editor.KeyBinding.PrimaryKey == _prefs.HoldKey.Value;
+
+            private void CheckPreview()
+            {
+                var conflict = UsesHold(_dismount) ? _dismount : _edit.Values.FirstOrDefault(UsesHold);
+                _apply.Enabled = conflict == null;
+                _status.Text = conflict == null ? "US layout. Apply clears blank rows." :
+                    $"Hold conflicts with {conflict.KeyBindingName}.\nEdit the shortcut or cancel and change Hold.";
+            }
+
             private void Read()
             {
                 if (_reading != null || _review) return;
-                _read.Enabled = false;
+                _hold.Enabled = _setKey.Enabled = _read.Enabled = false;
                 _status.Text = "Reading controls…";
                 _reading = Task.Run(Profile.ReadLatest);
             }
@@ -269,7 +345,7 @@ namespace MountSelector
                 if (_reading == null || !_reading.IsCompleted) return;
                 var task = _reading;
                 _reading = null;
-                _read.Enabled = true;
+                _hold.Enabled = _setKey.Enabled = _read.Enabled = true;
                 if (task.IsFaulted)
                 {
                     _ = task.Exception;
@@ -280,16 +356,17 @@ namespace MountSelector
                 _status.Text = file.Message;
                 if (file.Keys.Count == 0) return;
                 _review = _apply.Visible = _cancel.Visible = true;
-                _read.Enabled = false;
+                _hold.Enabled = _setKey.Enabled = _read.Enabled = false;
                 foreach (var pair in _edit)
                     pair.Value.KeyBinding = file.Keys.TryGetValue(pair.Key.Id, out var key) ? Copy(key) : new KeyBinding();
                 _dismount.KeyBinding = file.Keys.TryGetValue("dismount", out var generic) ? Copy(generic) : new KeyBinding();
-                _status.Text += "\nUS layout. Apply clears blank rows.";
+                CheckPreview();
+                if (_apply.Enabled) _status.Text = file.Message + "\n" + _status.Text;
             }
 
             private void Finish(bool save)
             {
-                if (!_review) return;
+                if (!_review || (save && !_apply.Enabled)) return;
                 if (save) _prefs.Dismount.Value = Copy(_dismount.KeyBinding);
                 else _dismount.KeyBinding = Copy(_prefs.Dismount.Value);
                 foreach (var pair in _edit)
@@ -298,13 +375,18 @@ namespace MountSelector
                     else pair.Value.KeyBinding = Copy(_prefs.KeysByMount[pair.Key].Value);
                 }
                 _review = _apply.Visible = _cancel.Visible = false;
-                _read.Enabled = true;
+                _hold.Enabled = _setKey.Enabled = _read.Enabled = true;
                 if (save) Validate();
-                else _status.Text = "Canceled. Keys unchanged.";
+                else _status.Text = HoldProblem() ?? "Canceled. Keys unchanged.";
             }
 
             private void Validate()
             {
+                if (HoldProblem() is string error)
+                {
+                    _status.Text = error;
+                    return;
+                }
                 var bad = MountBindings.ControlOrder.FirstOrDefault(m => _prefs.Status(m) == Hint.CheckKey);
                 if (bad == null && _prefs.DismountStatus == Hint.CheckKey)
                 {
@@ -330,7 +412,7 @@ namespace MountSelector
                 return button;
             }
 
-            private void Choice(string title, int x, int y, int w, string[] values, int index, Action<int> change)
+            private PixelDropdown Choice(string title, int x, int y, int w, string[] values, int index, Action<int> change)
             {
                 Line(x, y, 40, 26).Text = title;
                 var menu = new PixelDropdown { Location = new Point(x + 38, y), Width = w, Parent = this };
@@ -341,6 +423,7 @@ namespace MountSelector
                     int next = menu.Items.IndexOf(menu.SelectedItem);
                     if (next >= 0) change(next);
                 };
+                return menu;
             }
         }
     }

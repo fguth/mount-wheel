@@ -2,9 +2,9 @@
   "manifest_version": 1,
   "name": "Quoxdoo's Mount Wheel",
   "namespace": "fguth.mountselector",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "package": "MountSelector.dll",
-  "description": "Hold middle mouse, point and release to ride. Click to dismount. Import your GW2 keys under Shortcuts.",
+  "description": "Hold a key or mouse button, aim and release to ride. Tap to dismount or hold to switch. Set your keys under Shortcuts.",
   "contributors": [
     {
       "name": "Quoxdoo"

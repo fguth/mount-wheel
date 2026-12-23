@@ -1,7 +1,6 @@
-**Quoxdoo's Mount Wheel** brings your mounts to one mouse button.
+**Quoxdoo's Mount Wheel 1.6.0**
 
-- Hold middle mouse, aim at a portrait and release. Click to dismount or keep holding to switch.
-- Import GW2 shortcuts under **Shortcuts → Read latest export** and arrange your favorites under **Wheel**.
-- See **In combat** on unavailable mounts without losing their place on the wheel.
-
-Blish HUD manages this edition’s updates. No extra login or API key is required.
+- Choose **Shortcuts → Hold → Keyboard → Set hold key** to use a single key, including F13–F24 on a remapped mouse. Your existing mouse button stays selected until you change it.
+- For one-key Action Camera, enable **Behavior → Action Camera** and bind the same key to **Disable Action Camera** in GW2.
+- Fixed importing and assigning punctuation shortcuts such as `Shift + \` for Skimmer. Re-read your export or double-click the missing shortcut to restore it.
+- The wheel ignores typing in GW2 and Blish text fields. If a shortcut conflicts with Hold, you’ll see which one to change.

@@ -4,7 +4,8 @@ using Gw2Sharp.Models;
 
 namespace MountSelector
 {
-    internal enum Trigger { MiddleButton, Mouse4, Mouse5 }
+    // Existing profiles store the three mouse choices in this order.
+    internal enum Trigger { MiddleButton, Mouse4, Mouse5, Keyboard }
     internal enum WheelSize { Compact = 380, Regular = 480, Large = 580 }
     internal enum MountList { Automatic, Manual }
     internal enum Hint { Release, SetKey, Choose, CheckKey, InCombat }
@@ -167,7 +168,7 @@ namespace MountSelector
                     _startedMounted = current != null;
                     _awaitingDismount = riding;
                     if (cursorVisible) SetOrigin(x, y);
-                    // Mouse-down only dismounts. The caller cancels this hold
+                    // The down edge only dismounts. The caller cancels this hold
                     // if it could not send the shortcut.
                     if (current != null) return current;
                 }

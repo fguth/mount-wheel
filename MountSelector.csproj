@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <Version>1.5.1</Version>
+    <Version>1.6.0</Version>
     <Authors>Quoxdoo</Authors>
     <Company>Quoxdoo</Company>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
@@ -10,6 +10,8 @@
     <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Checks/**/*.cs" />
+    <EmbeddedResource Include="LICENSE" LogicalName="MountSelector.LICENSE" Condition="Exists('LICENSE')" />
     <PackageReference Include="BlishHUD" Version="1.3.0" ExcludeAssets="runtime;contentFiles;analyzers" />
     <Reference Include="System.ComponentModel.Composition" />
     <Reference Include="System.Xml" />

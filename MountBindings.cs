@@ -88,18 +88,34 @@ namespace MountSelector
             if (xml["device" + suffix] != "Keyboard" || !Number(xml["button" + suffix], out var button) ||
                 !Number(xml["mod" + suffix] ?? "0", out var mod) || mod > 7) return null;
 
-            // GW2 button codes are physical positions. These names assume US
-            // layout. Skip OEM punctuation, extended keys and modifier-only
-            // actions. Confirm the imported bindings before use.
+            // GW2 exports physical positions and Shift as separate fields.
+            // Keep the ANSI backslash (scan 0x2B) and ISO extra key (0x56)
+            // distinct. As with letters, review the preview on other layouts.
             string key;
             if (button >= 48 && button <= 57) key = "D" + (char)button;
             else if (button >= 65 && button <= 90) key = ((char)button).ToString();
             else if (button >= 32 && button <= 43) key = "F" + (button - 31).ToString(CultureInfo.InvariantCulture);
             else if (button >= 95 && button <= 104) key = "NumPad" + (button - 95).ToString(CultureInfo.InvariantCulture);
-            else if (button == 91) key = "Add";
-            else if (button == 94) key = "Multiply";
-            else if (button == 106) key = "Subtract";
-            else return null;
+            else key = button switch
+            {
+                3 => "OemQuotes",
+                4 => "OemPipe",
+                6 => "OemComma",
+                7 => "OemMinus",
+                8 => "OemPlus",
+                10 => "OemOpenBrackets",
+                12 => "OemPeriod",
+                13 => "OemCloseBrackets",
+                14 => "OemSemicolon",
+                15 => "OemQuestion",
+                17 => "OemTilde",
+                91 => "Add",
+                94 => "Multiply",
+                106 => "Subtract",
+                111 => "OemBackslash",
+                _ => null
+            };
+            if (key == null) return null;
 
             // GW2 uses Shift=1, Ctrl=2, Alt=4. Blish HUD uses different bits.
             if ((mod & 4) != 0 && key == "F4") return null;
