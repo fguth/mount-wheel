@@ -11,21 +11,30 @@ namespace MountSelector
     internal static class MountBindings
     {
         private const int MountDismount = 152;
-        private static readonly Dictionary<int, string> Mounts = new Dictionary<int, string>
+        // Use dedicated actions, never the shared Activate Mastery Skill
+        // (196), which can refer to a different mastery at any moment.
+        private const int StartFishing = 204;
+        private const int SummonSkiff = 205;
+        private static bool IsMastery(int id) => id == StartFishing || id == SummonSkiff;
+        private static readonly Dictionary<int, string> Actions = new Dictionary<int, string>
         {
             [MountDismount] = "dismount",
             [155] = "raptor", [156] = "springer", [157] = "skimmer",
             [158] = "jackal", [159] = "griffon", [161] = "roller_beetle",
-            [169] = "warclaw", [170] = "skyscale", [203] = "turtle"
+            [169] = "warclaw", [170] = "skyscale", [203] = "turtle",
+            [StartFishing] = "fishing", [SummonSkiff] = "skiff"
         };
 
         // F11 lists the individual actions in ID order. Neither the atlas
         // cells nor the player's clockwise layout determine settings order.
-        internal static readonly Mount[] ControlOrder = Mounts
-            .Where(action => action.Key != MountDismount).OrderBy(action => action.Key)
+        internal static readonly Mount[] ControlOrder = Actions
+            .Where(action => action.Key != MountDismount && !IsMastery(action.Key))
+            .OrderBy(action => action.Key)
             .Select(action => Mount.All.Single(m => m.Id == action.Value)).ToArray();
 
-        internal static IReadOnlyDictionary<string, string> Read(Stream input)
+        internal static IReadOnlyDictionary<string, string> Read(Stream input) => Read(input, out _);
+
+        internal static IReadOnlyDictionary<string, string> Read(Stream input, out RetainedKeys retained)
         {
             var candidates = new Dictionary<int, string[]>();
             var owners = new Dictionary<string, int>();
@@ -62,23 +71,44 @@ namespace MountSelector
             }
 
             var result = new Dictionary<string, string>();
-            foreach (var mount in Mounts)
+            foreach (var action in Actions)
             {
-                if (!candidates.TryGetValue(mount.Key, out var slots)) continue;
+                if (!candidates.TryGetValue(action.Key, out var slots)) continue;
                 foreach (var key in slots)
                 {
-                    if (key == null || owners[key] != mount.Key) continue;
-                    result.Add(mount.Value, key);
+                    if (key == null || owners[key] != action.Key) continue;
+                    result.Add(action.Value, key);
                     break;
                 }
             }
             // Some exports omit unchanged defaults. Do not resurrect X when
             // the user explicitly unbound 152, mapped it to a mouse button,
             // or reassigned X. An empty import must stay empty.
-            if (result.Count > 0 && !candidates.ContainsKey(MountDismount) && !owners.ContainsKey("X"))
+            bool hasMount = ControlOrder.Any(m => result.ContainsKey(m.Id));
+            if (hasMount && !candidates.ContainsKey(MountDismount) && !owners.ContainsKey("X"))
                 result.Add("dismount", "X");
+            bool masteryOnly = !hasMount && candidates.Keys.Any(IsMastery);
+            var omitted = Actions.Where(a => !candidates.ContainsKey(a.Key) && (IsMastery(a.Key) || masteryOnly))
+                                 .Select(a => a.Value);
+            retained = new RetainedKeys(omitted, owners.Keys.Concat(result.Values));
             return result;
         }
+
+        // Older exports may omit either mastery. Mastery-only exports may omit mounts.
+        // Never carry over a key now assigned to another GW2 action.
+        internal sealed class RetainedKeys
+        {
+            private readonly HashSet<string> _omitted, _taken;
+            internal RetainedKeys(IEnumerable<string> omitted, IEnumerable<string> taken)
+            {
+                _omitted = new HashSet<string>(omitted);
+                _taken = new HashSet<string>(taken);
+            }
+            internal bool Keep(string id, string shortcut) => _omitted.Contains(id) && !_taken.Contains(shortcut);
+        }
+
+        internal static string Format(string key, bool ctrl, bool alt, bool shift) =>
+            (ctrl ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (shift ? "Shift+" : "") + key;
 
         private static bool Number(string value, out int number) =>
             int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number);
@@ -119,8 +149,7 @@ namespace MountSelector
 
             // GW2 uses Shift=1, Ctrl=2, Alt=4. Blish HUD uses different bits.
             if ((mod & 4) != 0 && key == "F4") return null;
-            return ((mod & 2) != 0 ? "Ctrl+" : "") + ((mod & 4) != 0 ? "Alt+" : "") +
-                   ((mod & 1) != 0 ? "Shift+" : "") + key;
+            return Format(key, (mod & 2) != 0, (mod & 4) != 0, (mod & 1) != 0);
         }
     }
 }

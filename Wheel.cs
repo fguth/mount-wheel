@@ -8,7 +8,8 @@ namespace MountSelector
     internal enum Trigger { MiddleButton, Mouse4, Mouse5, Keyboard }
     internal enum WheelSize { Compact = 380, Regular = 480, Large = 580 }
     internal enum MountList { Automatic, Manual }
-    internal enum Hint { Release, SetKey, Choose, CheckKey, InCombat }
+    internal enum SkiffMode { NearWater, Always, Off }
+    internal enum Hint { Release, SetKey, Choose, CheckKey, InCombat, TrainLaunch, CheckLaunch, CombatLaunch, Unavailable }
 
     internal sealed class Mount
     {
@@ -17,6 +18,10 @@ namespace MountSelector
         private readonly MountType _type;
         private Mount(string id, string name, int art, MountType type)
         { Id = id; Name = name; Art = art; _type = type; }
+        // Mastery skills have center labels but no portrait, layout slot or dismount action.
+        internal static readonly Mount Skiff = new Mount("skiff", "Summon Skiff", 10, MountType.Skiff);
+        internal static readonly Mount Fishing = new Mount("fishing", "Start Fishing", 11, MountType.None);
+        internal bool IsMastery => this == Skiff || this == Fishing;
         internal static readonly Mount[] All =
         {
             new Mount("raptor", "Raptor", 0, MountType.Raptor),
@@ -93,11 +98,36 @@ namespace MountSelector
         internal int X { get; private set; }
         internal int Y { get; private set; }
         internal int Size { get; private set; }
+        internal bool SkiffVisible { get; private set; }
+        internal bool FishingVisible { get; private set; }
+        internal bool HasTabs => SkiffVisible || FishingVisible;
+        private const int TabInner = 232, TabOuter = 298;
+        // Leave room for the brushwork outside the selectable edge.
+        internal const int TabBottom = TabOuter + 12;
+        private const int TabExtension = TabBottom - ArtworkSize / 2;
+        internal int ExtraHeight => HasTabs ? (TabExtension * Size + ArtworkSize - 1) / ArtworkSize : 0;
+        private bool _skiffAvailable, _fishingAvailable;
+        internal bool Available(Mount item) => item == Mount.Skiff ? _skiffAvailable :
+            item != Mount.Fishing || _fishingAvailable;
         internal Mount[] Items { get; private set; }
         internal bool Open => _phase == Phase.Choosing;
         internal bool Show => Open && !_tapping;
         internal int Selected { get; private set; } = -1;
         internal Mount Highlight { get; private set; }
+
+        // One action sits straight down. Two share the bottom seam, with
+        // Fishing on the left and Skiff on the right. Never expand a tab into
+        // the regular mount ring or change its location during a gesture.
+        internal const double TabAngle = 13 * Math.PI / 180;
+        private Mount TabAt(double dx, double dy)
+        {
+            if (!HasTabs || dy <= 0) return null;
+            double radius = Math.Sqrt(dx * dx + dy * dy) * ArtworkSize / Size;
+            if (radius < TabInner || radius > TabOuter) return null;
+            double angle = Math.Atan2(dx, dy);
+            if (Math.Abs(angle) > (SkiffVisible && FishingVisible ? 2 : 1) * TabAngle) return null;
+            return SkiffVisible && (!FishingVisible || dx >= 0) ? Mount.Skiff : Mount.Fishing;
+        }
         internal static double Angle(int i, int count) => i * 2 * Math.PI / count;
         internal static int Sector(double dx, double dy, int count)
         {
@@ -108,6 +138,7 @@ namespace MountSelector
         internal void Cancel()
         {
             Items = null;
+            SkiffVisible = FishingVisible = _skiffAvailable = _fishingAvailable = false;
             _tap = _center = Highlight = null;
             Selected = -1;
             _phase = Phase.Disarmed;
@@ -125,7 +156,8 @@ namespace MountSelector
         internal Mount Step(bool canSelect, bool held, int x, int y, int width, int height,
                             int size, Func<Mount[]> roster, MountType riding,
                             double now = 0, WheelBehavior behavior = default, Mount last = null, bool cursorVisible = true,
-                            bool shortcutActive = false, MountCombat combat = default)
+                            bool shortcutActive = false, MountCombat combat = default, bool skiffAvailable = false,
+                            bool fishingAvailable = false)
         {
             // A camera snap on release must use the last visible aim.
             bool cameraRelease = _cameraPress && behavior.ActionCamera && !cursorVisible && Open && !held;
@@ -187,14 +219,16 @@ namespace MountSelector
                     return null;
 
                 var items = roster();
-                if (items.Length == 0) { Cancel(); return null; }
+                if (items.Length == 0 && !skiffAvailable && !fishingAvailable) { Cancel(); return null; }
                 Items = items;
+                SkiffVisible = skiffAvailable;
+                FishingVisible = fishingAvailable;
                 _phase = Phase.Choosing;
                 if (last != null && !items.Contains(last)) last = null;
                 // A mounted hold only accepts a deliberate directional choice.
                 _center = !_startedMounted && behavior.CenterLast ? last : null;
                 var tap = behavior.QuickTap;
-                _tapping = !_startedMounted && !string.IsNullOrEmpty(tap);
+                _tapping = items.Length > 0 && !_startedMounted && !string.IsNullOrEmpty(tap);
                 if (_tapping)
                     _tap = tap switch
                     {
@@ -202,9 +236,10 @@ namespace MountSelector
                         "last" => last,
                         _ => items.FirstOrDefault(m => m.Id == tap)
                     };
-                Size = Math.Min(size, Math.Min(width, height)) / 2 * 2;
+                int maxSize = HasTabs ? height * ArtworkSize / (ArtworkSize + TabExtension) : height;
+                Size = Math.Min(size, Math.Min(width, maxSize)) / 2 * 2;
                 X = Math.Max(Size/2, Math.Min(width - Size/2, _startX));
-                Y = Math.Max(Size/2, Math.Min(height - Size/2, _startY));
+                Y = Math.Max(Size/2, Math.Min(height - ExtraHeight - Size/2, _startY));
             }
             _pointerX = x;
             _pointerY = y;
@@ -218,12 +253,16 @@ namespace MountSelector
             // normal gesture, even on the release frame or after backtracking.
             if (moved || now - _pressedAt >= TapMs) _tapping = false;
             bool inCenter = dx * dx + dy * dy < dead * dead;
-            Selected = !inCenter && moved ? Sector(dx, dy, Items.Length) : -1;
-            Highlight = inCenter ? _center : Selected < 0 ? null : Items[Selected];
+            _skiffAvailable = skiffAvailable;
+            _fishingAvailable = fishingAvailable;
+            var tab = moved ? TabAt(dx, dy) : null;
+            Selected = !inCenter && moved && tab == null && Items.Length > 0 ? Sector(dx, dy, Items.Length) : -1;
+            Highlight = tab ?? (inCenter ? _center : Selected < 0 ? null : Items[Selected]);
             if (held) return null;
             var choice = _tapping ? _tap : Highlight;
+            if (!Available(choice) || combat.Blocks(choice)) choice = null;
             Rearm(cameraRelease);
-            return combat.Blocks(choice) ? null : choice;
+            return choice;
         }
 
         private void SetOrigin(int x, int y)

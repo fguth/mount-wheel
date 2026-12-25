@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "name": "Quoxdoo's Mount Wheel",
   "namespace": "fguth.mountselector",
-  "version": "1.6.0",
+  "version": "1.8.3",
   "package": "MountSelector.dll",
   "description": "Hold a key or mouse button, aim and release to ride. Tap to dismount or hold to switch. Set your keys under Shortcuts.",
   "contributors": [

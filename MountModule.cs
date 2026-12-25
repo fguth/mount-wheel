@@ -21,6 +21,7 @@ namespace MountSelector
         internal readonly SettingEntry<Keys> HoldKey;
         internal readonly SettingEntry<WheelSize> Size;
         internal readonly SettingEntry<MountList> List;
+        internal readonly SettingEntry<SkiffMode> Skiff, Fishing;
         internal readonly SettingEntry<string> Layout;
         internal readonly SettingEntry<bool> Motion;
         internal readonly SettingEntry<bool> Contextual, CenterLast, ActionCamera;
@@ -35,6 +36,8 @@ namespace MountSelector
             HoldKey = settings.DefineSetting("HoldKey", Keys.None);
             Size = settings.DefineSetting("Size", WheelSize.Regular);
             List = settings.DefineSetting("List", MountList.Automatic);
+            Skiff = settings.DefineSetting("SkiffMode", SkiffMode.NearWater);
+            Fishing = settings.DefineSetting("FishingMode", SkiffMode.NearWater);
             Layout = settings.DefineSetting("WheelLayout", "");
             Motion = settings.DefineSetting("Motion", true);
             Contextual = settings.DefineSetting("Contextual", false);
@@ -48,6 +51,8 @@ namespace MountSelector
                 // These are outputs, never global shortcut listeners.
                 KeysByMount[m] = settings.DefineSetting("Key_" + m.Id, new KeyBinding());
             }
+            KeysByMount[Mount.Skiff] = settings.DefineSetting("Key_skiff", new KeyBinding());
+            KeysByMount[Mount.Fishing] = settings.DefineSetting("Key_fishing", new KeyBinding());
         }
 
         internal WheelLayout GetLayout(IReadOnlyCollection<string> account) =>
@@ -72,6 +77,7 @@ namespace MountSelector
         // shortcut only when the current mount has no usable individual key.
         internal KeyBinding Shortcut(Mount mount, bool dismount)
         {
+            if (mount.IsMastery && dismount) return null;
             if (Status(mount) == Hint.Release) return KeysByMount[mount].Value;
             return dismount && DismountStatus == Hint.Release ? Dismount.Value : null;
         }
@@ -80,6 +86,8 @@ namespace MountSelector
         {
             if (key.PrimaryKey == Keys.None) return Hint.SetKey;
             if (!MountStroke.Supported(key)) return Hint.CheckKey;
+            if (mount?.IsMastery == true && Dismount.Value.PrimaryKey == key.PrimaryKey &&
+                Dismount.Value.ModifierKeys == key.ModifierKeys) return Hint.CheckKey;
             foreach (var pair in KeysByMount)
             {
                 var other = pair.Value.Value;
@@ -183,7 +191,8 @@ namespace MountSelector
         private Mount[] Roster()
         {
             var result = _options.GetLayout(_unlocks?.Current).Items;
-            if (result.Length == 0 && GameService.Gw2Mumble.PlayerCharacter.CurrentMount == MountType.None)
+            if (result.Length == 0 && !OfferSkiff() && !OfferFishing() &&
+                GameService.Gw2Mumble.PlayerCharacter.CurrentMount == MountType.None)
                 Notify(_unlocks?.Current?.Count == 0 ? "No mounts unlocked." : "Add a mount to the wheel.");
             return _options.Contextual.Value ? _context.Filter(result) : result;
         }
@@ -224,7 +233,8 @@ namespace MountSelector
                 _context.Reset();
                 _wheel.Cancel();
             }
-            if (_options.Contextual.Value)
+            if (_options.Contextual.Value || _options.Skiff.Value != SkiffMode.Off ||
+                _options.Fishing.Value != SkiffMode.Off)
             {
                 var pos = player.Position;
                 _context.Update(now, link.CurrentMap.Id, link.CurrentMap.Type, pos.X, pos.Y, pos.Z);
@@ -235,6 +245,12 @@ namespace MountSelector
 
         private static void Notify(string message) =>
             ScreenNotification.ShowNotification(message, ScreenNotification.NotificationType.Info, duration: 4);
+
+        private bool OfferSkiff() => _context.OfferSkiff(_options.Skiff.Value) &&
+            _options.KeysByMount[Mount.Skiff].Value.PrimaryKey != Keys.None;
+
+        private bool OfferFishing() => _context.OfferFishing(_options.Fishing.Value) &&
+            _options.KeysByMount[Mount.Fishing].Value.PrimaryKey != Keys.None;
 
         protected override void Update(GameTime gameTime)
         {
@@ -273,9 +289,10 @@ namespace MountSelector
             var combat = fresh ? ReadCombat() : default;
             var choice = _wheel.Step(valid, held, mouse.X, mouse.Y,
                 screen.Width, screen.Height, size, _roster, riding, now, behavior, _history.Last,
-                GameService.Input.Mouse.CursorIsVisible, _stroke.Active, combat);
+                GameService.Input.Mouse.CursorIsVisible, _stroke.Active, combat, fresh && OfferSkiff(), fresh && OfferFishing());
             var hint = _wheel.Highlight == null ? Hint.Choose :
-                combat.Blocks(_wheel.Highlight) ? Hint.InCombat : _options.Status(_wheel.Highlight);
+                combat.HintFor(_wheel.Highlight, _options.Status(_wheel.Highlight));
+            if (!_wheel.Available(_wheel.Highlight)) hint = Hint.Unavailable;
             _view.Display(now, hint, _options.Motion.Value, combat);
             if (choice == null) return;
 
@@ -284,6 +301,8 @@ namespace MountSelector
             bool dismount = riding != MountType.None;
             if (!HasPlayer() || !CanSelect() || keyboard.TextFieldIsActive() ||
                 GameService.Gw2Mumble.PlayerCharacter.CurrentMount != riding ||
+                (choice == Mount.Skiff && (dismount || !OfferSkiff())) ||
+                (choice == Mount.Fishing && (dismount || !OfferFishing())) ||
                 (!dismount && ReadCombat().Blocks(choice)))
             {
                 _wheel.Cancel();

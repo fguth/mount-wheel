@@ -18,14 +18,27 @@ namespace MountSelector
             _combatLaunch = combatLaunch;
         }
 
+        // The account API reports zero-based levels. Combat Launch is
+        // tier five of Secrets of the Obscure's Flight Training track.
+        internal static bool GrantsCombatLaunch(int trackId, int level) => trackId == 36 && level >= 4;
+
+        internal Hint HintFor(Mount mount, Hint shortcut = Hint.Release)
+        {
+            if (!_active || mount == null) return shortcut;
+            if (_wvw) return Hint.InCombat;
+            if (mount.Id != "skyscale")
+                return mount.Id == "warclaw" || mount.Id == "skimmer" ? shortcut : Hint.InCombat;
+            if (_combatLaunch == false) return Hint.TrainLaunch;
+            if (shortcut != Hint.Release) return shortcut;
+            // GW2 activates Combat Launch with the normal Skyscale shortcut.
+            // Neither owning Skyscale nor training the mastery proves it is off cooldown.
+            return _combatLaunch == true ? Hint.CombatLaunch : Hint.CheckLaunch;
+        }
+
         internal bool Blocks(Mount mount)
         {
-            if (!_active || mount == null) return false;
-            if (_wvw) return true;
-            // No access to live skill cooldowns. Let GW2 decide when
-            // Combat Launch training is unknown.
-            if (mount.Id == "skyscale") return _combatLaunch == false;
-            return mount.Id != "warclaw" && mount.Id != "skimmer";
+            var hint = HintFor(mount);
+            return hint == Hint.InCombat || hint == Hint.TrainLaunch;
         }
     }
 
@@ -35,6 +48,8 @@ namespace MountSelector
     {
         private enum Terrain { Ground, Wvw, Surface, Underwater, Air }
         private Terrain _terrain;
+        private bool _waterSkillsMap;
+        private float _elevation;
         private int _sampleMap;
         private double _sampleTime;
         private float _x, _y, _z, _startHeight;
@@ -44,6 +59,7 @@ namespace MountSelector
         internal void Reset()
         {
             _terrain = Terrain.Ground;
+            _waterSkillsMap = false;
             _sampleMap = 0;
             _descendingSamples = 0;
         }
@@ -53,9 +69,19 @@ namespace MountSelector
             type == MapType.GreenBorderlands || type == MapType.RedBorderlands ||
             type == MapType.EdgeOfTheMists || type == MapType.ObsidianSanctum || type == MapType.WvwLounge;
 
+        // MumbleLink gives elevation in metres, not shoreline distance or the
+        // depth at the cursor. Always also covers inland lakes and high docks.
+        internal bool OfferSkiff(SkiffMode mode) =>
+            _waterSkillsMap && _terrain != Terrain.Air && _terrain != Terrain.Underwater &&
+            (mode == SkiffMode.Always || (mode == SkiffMode.NearWater && _elevation <= 6f));
+
+        // A fishing pole needs footing on land or on an anchored skiff.
+        internal bool OfferFishing(SkiffMode mode) => _terrain != Terrain.Surface && OfferSkiff(mode);
+
         internal void Update(double nowMs, int mapId, MapType mapType, float x, float y, float z)
         {
-            if (mapId <= 0 || float.IsNaN(z) || float.IsInfinity(z))
+            if (mapId <= 0 || float.IsNaN(z) || float.IsInfinity(z) ||
+                float.IsNaN(x) || float.IsInfinity(x) || float.IsNaN(y) || float.IsInfinity(y))
             {
                 Reset();
                 return;
@@ -63,17 +89,20 @@ namespace MountSelector
 
             // The competitive flag alone would incorrectly include PvP.
             bool wvw = IsWvw(mapType);
+            double elapsed = nowMs - _sampleTime;
+            if (_sampleMap != mapId || elapsed < 0 || elapsed > 350) Reset();
+            _waterSkillsMap = !wvw && mapType != MapType.Pvp;
+            _elevation = z;
             // Only infer swimming below sea level. Elevated lakes and the
             // shallow margin around a shoreline keep the ordinary wheel.
             if (wvw || z < -.1f)
             {
-                Reset();
+                _sampleMap = 0;
+                _descendingSamples = 0;
                 _terrain = wvw ? Terrain.Wvw : z <= -1.2f ? Terrain.Underwater : Terrain.Surface;
                 return;
             }
 
-            double elapsed = nowMs - _sampleTime;
-            if (_sampleMap != mapId || elapsed < 0 || elapsed > 350) Reset();
             if (_sampleMap == mapId)
             {
                 // Average across short bursts of repeated Mumble ticks. A

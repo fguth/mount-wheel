@@ -101,9 +101,7 @@ namespace MountSelector
             try
             {
                 var tracks = await _api.Gw2ApiClient.V2.Account.Masteries.GetAsync(cancellation).ConfigureAwait(false);
-                // /v2/account/masteries uses zero-based levels. Combat Launch
-                // is the fifth tier of Flight Training (/v2/masteries/36).
-                return tracks.Any(track => track.Id == 36 && track.Level >= 4);
+                return tracks.Any(track => MountCombat.GrantsCombatLaunch(track.Id, track.Level));
             }
             catch (Exception)
             {

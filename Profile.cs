@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security;
 using System.Xml;
 using Blish_HUD.Input;
@@ -15,11 +16,27 @@ namespace MountSelector
         private const string Missing = "Export controls in GW2 first.";
         internal readonly string Message;
         internal readonly IReadOnlyDictionary<string, KeyBinding> Keys;
+        private readonly MountBindings.RetainedKeys _retained;
 
-        private Profile(string message, Dictionary<string, KeyBinding> keys = null)
+        private Profile(string message, Dictionary<string, KeyBinding> keys = null, MountBindings.RetainedKeys retained = null)
         {
             Message = message;
             Keys = keys ?? new Dictionary<string, KeyBinding>();
+            _retained = retained;
+        }
+
+        internal KeyBinding Preview(string id, KeyBinding saved)
+        {
+            if (!Keys.TryGetValue(id, out var key))
+            {
+                var mod = saved.ModifierKeys;
+                var chord = MountBindings.Format(saved.PrimaryKey.ToString(), (mod & ModifierKeys.Ctrl) != 0,
+                    (mod & ModifierKeys.Alt) != 0, (mod & ModifierKeys.Shift) != 0);
+                if (_retained?.Keep(id, chord) != true) return new KeyBinding();
+                key = saved;
+            }
+            // The editor mutates its copy before Apply or Cancel is pressed.
+            return new KeyBinding(key.ModifierKeys, key.PrimaryKey);
         }
 
         // Called only on request. Never fall back to an older profile when
@@ -55,7 +72,8 @@ namespace MountSelector
                 if (data.Length > MaxBytes) return new Profile("Export too large. Re-export in GW2.");
                 using var input = new MemoryStream(data, writable: false);
                 var keys = new Dictionary<string, KeyBinding>();
-                foreach (var pair in MountBindings.Read(input))
+                var bindings = MountBindings.Read(input, out var retained);
+                foreach (var pair in bindings)
                 {
                     var parts = pair.Value.Split('+');
                     int last = parts.Length - 1;
@@ -64,10 +82,14 @@ namespace MountSelector
                     if (Enum.TryParse(parts[last], out KeyboardKey key) && key != KeyboardKey.None)
                         keys.Add(pair.Key, new KeyBinding(flags, key));
                 }
-                if (keys.Count == 0) return new Profile("No usable mount keys found.");
-                int mounts = keys.Count - (keys.ContainsKey("dismount") ? 1 : 0);
-                var summary = mounts == 0 ? "Dismount only" : $"{mounts} mount key{(mounts == 1 ? "" : "s")}";
-                return new Profile($"{ShortName(latest)} · {summary}", keys);
+                if (keys.Count == 0) return new Profile("No usable wheel shortcuts found.");
+                int mounts = MountBindings.ControlOrder.Count(m => keys.ContainsKey(m.Id));
+                var actions = new List<string>();
+                if (mounts > 0) actions.Add($"{mounts} mount{(mounts == 1 ? "" : "s")}");
+                if (keys.ContainsKey("fishing")) actions.Add("Fishing");
+                if (keys.ContainsKey("skiff")) actions.Add("Skiff");
+                var summary = actions.Count == 0 ? "Dismount only" : string.Join(" + ", actions);
+                return new Profile($"{ShortName(latest)} · {summary}", keys, retained);
             }
             catch (Exception error) when (error is XmlException || error is InvalidDataException)
             {

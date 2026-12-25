@@ -157,6 +157,7 @@ namespace MountSelector
                 hiding: target == WheelDrag.Center);
 
             string help = tile != null && !_layout.CanChoose(tile) ? $"{tile.Name} is locked on this account." :
+                tile?.Id == "skyscale" ? "Combat Launch • Flight Training tier 5 • 3 min recharge" :
                 _lastAccount?.Count == 0 ? "No mounts unlocked yet." :
                 items.Length == 0 ? "Click a mount to add it." :
                 "Drag to swap. Drop in the center to hide.";

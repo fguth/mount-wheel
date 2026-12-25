@@ -32,8 +32,99 @@ namespace MountSelector
             if (!ok) throw new Exception("Import failed for " + message);
         }
 
+        private static MountBindings.RetainedKeys Retain(string actions)
+        {
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(
+                "<InputBindings>" + actions + "</InputBindings>"));
+            MountBindings.Read(input, out var retained);
+            return retained;
+        }
+
+        private static void Fishing()
+        {
+            const string fishing = "<action id='204' name='Pêche' device='Keyboard' button='7' mod='2'/>";
+            const string skiff = "<action id='205' device='Keyboard' button='48' mod='2'/>";
+            const string raptor = "<action id='155' device='Keyboard' button='49'/>";
+            const string shared = "<action id='196' name='Start Fishing' device='Keyboard' button='7' mod='2'/>";
+            Expect(Array.TrueForAll(MountBindings.ControlOrder, m => m.Id != "fishing"),
+                "Fishing stays outside the mount order");
+            var fishOnly = Profile(fishing);
+            Expect(fishOnly.Count == 1 && fishOnly["fishing"] == "Ctrl+OemMinus",
+                "Start Fishing on Ctrl+minus, no default dismount");
+            var partial = Retain(fishing);
+            Expect(partial.Keep("raptor", "Ctrl+D1") && partial.Keep("dismount", "Alt+X") &&
+                partial.Keep("skiff", "Ctrl+D0") && !partial.Keep("skiff", "Ctrl+OemMinus"),
+                "Fishing-only export preserves independent bindings");
+            Expect(Retain(skiff).Keep("fishing", "Ctrl+OemMinus") &&
+                Retain(raptor).Keep("fishing", "Ctrl+OemMinus") &&
+                !Retain(raptor + shared).Keep("fishing", "Ctrl+OemMinus"),
+                "preserve omitted Fishing unless the shortcut was reassigned");
+            Expect(!Retain(skiff + "<action id='204'/>").Keep("fishing", "Ctrl+OemMinus") &&
+                !Retain(fishing + "<action id='205'/>").Keep("skiff", "Ctrl+D0"),
+                "explicitly unbinding one mastery clears its own row");
+            var both = Profile(fishing + skiff);
+            Expect(both.Count == 2 && both["fishing"] == "Ctrl+OemMinus" && both["skiff"] == "Ctrl+D0" &&
+                Retain(fishing + skiff).Keep("raptor", "Ctrl+D1"), "both masteries without mount shortcuts");
+            var all = Profile(fishing + skiff + raptor);
+            Expect(all.Count == 4 && all["raptor"] == "D1" && all["dismount"] == "X" &&
+                all["fishing"] == "Ctrl+OemMinus" && all["skiff"] == "Ctrl+D0", "both masteries with mounts");
+            Expect(Profile(shared).Count == 0 && Profile(shared + fishing).Count == 0,
+                "shared mastery action never implies Fishing and can conflict");
+            Expect(Profile(skiff + "<action id='204' device='Keyboard' button='48' mod='2'/>").Count == 0,
+                "Skiff and Fishing cannot share a key");
+            var secondary = Profile(shared +
+                "<action id='204' device='Keyboard' button='7' mod='2' device2='Keyboard' button2='57' mod2='2'/>");
+            Expect(secondary["fishing"] == "Ctrl+D9", "conflicting Fishing primary falls back to Ctrl+9");
+            Expect(!Profile(raptor + "<action id='204' device='Keyboard' button='88'/>").ContainsKey("dismount"),
+                "Fishing taking X prevents default dismount collision");
+        }
+
+        private static void Skiff()
+        {
+            const string summon = "<action id='205' name='Esquif' device='Keyboard' button='75' mod='2'/>";
+            const string mastery = "<action id='196' name='Summon Skiff' device='Keyboard' button='74'/>";
+            const string raptor = "<action id='155' device='Keyboard' button='49'/>";
+            Expect(Array.TrueForAll(MountBindings.ControlOrder, m => m.Id != "skiff") &&
+                MountBindings.ControlOrder.Length == 9, "Skiff stays outside the mount order");
+            Expect(Profile(mastery).Count == 0, "generic mastery key never assumes Skiff");
+            var justSkiff = Profile(mastery + summon);
+            Expect(justSkiff.Count == 1 && justSkiff["skiff"] == "Ctrl+K", "Skiff alone adds no fallback X");
+            var partial = Retain(mastery + summon);
+            Expect(partial.Keep("raptor", "Ctrl+D1") && partial.Keep("dismount", "Alt+X"),
+                "Skiff-only preview preserves saved mount and dismount shortcuts");
+            Expect(!partial.Keep("skiff", "B") && !partial.Keep("raptor", "Ctrl+K") &&
+                !partial.Keep("dismount", "J"), "Skiff and other game actions supersede saved keys");
+            const string zero = " device='Keyboard' button='48' mod='2'/>";
+            Expect(Profile("<action id='205'" + zero)["skiff"] == "Ctrl+D0", "Summon Skiff on Ctrl+0");
+            var reassigned = Retain(raptor + "<action id='0'" + zero);
+            Expect(!reassigned.Keep("skiff", "Ctrl+D0") && reassigned.Keep("skiff", "D0"),
+                "omit Skiff but reassign its key to another action");
+            var combined = Profile(raptor + summon);
+            Expect(combined["raptor"] == "D1" && combined["dismount"] == "X" &&
+                combined["skiff"] == "Ctrl+K", "combined Skiff and mounts");
+            Expect(!Retain(raptor + summon).Keep("jackal", "V"),
+                "full mount export still clears blank mount rows");
+            Expect(Profile("<action id='205' device='Mouse' button='3' device2='Keyboard' button2='76' mod2='1'/>")
+                ["skiff"] == "Shift+L", "secondary Skiff binding");
+            Expect(Profile(mastery + "<action id='205' device='Keyboard' button='74' device2='Keyboard' button2='66'/>")
+                ["skiff"] == "B", "Skiff skips a conflicting generic mastery shortcut");
+            Expect(Profile("<action id='205' device='Keyboard' button='66' device2='Keyboard' button2='67'/>")
+                ["skiff"] == "B", "Skiff prefers the first usable slot");
+            Expect(Profile(raptor + "<action id='205' device='Keyboard' button='49'/>").Count == 0,
+                "Skiff and Raptor cannot share a shortcut");
+            Expect(!Profile(raptor + "<action id='205' device='Keyboard' button='88'/>").ContainsKey("dismount"),
+                "Skiff taking X prevents a default dismount collision");
+            foreach (var action in new[] { "", "<action id='205'/>" })
+            {
+                Expect(Retain(raptor + action).Keep("skiff", "B") == (action.Length == 0),
+                    "omit Skiff to retain it, explicitly unbind it to clear it");
+            }
+        }
+
         internal static void Run()
         {
+            Fishing();
+            Skiff();
             var all = Profile("""
                 <!-- Localized labels do not affect action IDs. -->
                 <action name="Rapace" id="155" device="Keyboard" button="49" mod="2"/>

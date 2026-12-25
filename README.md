@@ -20,11 +20,23 @@ For **Action Camera**, turn it on under **Behavior** and bind the same key or bu
 
 If a shortcut such as `Shift + \` was missing, read your export again or double-click that mount’s key. Check the preview before applying, especially on non-US keyboards.
 
+## Get on the water
+
+In **F11 → Control Options → Mastery Skills**, give **Summon Skiff** and **Start Fishing** separate keys. Match them in **Shortcuts** or import a fresh controls export. You can use either one on its own.
+
+Hold the wheel and point at an icon below the mounts. Its name appears in the center. Release over the **fish** on the left to equip your rod or the **sailboat** on the right to summon your skiff. If only one icon is available, it sits in the middle.
+
+Fish from shore or the deck of an anchored skiff. You cast and reel in the fish yourself.
+
+Each shortcut has its own visibility setting. **Near water** estimates proximity from your elevation. Try **Always** at high docks or inland lakes, or **Off** to hide a shortcut. Unbound actions stay hidden.
+
 ## Make it yours
 
 Under **Wheel**, click portraits to show or hide mounts. Drag one onto another to swap positions. Mounts blocked by combat dim in place. Hover to see **In combat**.
 
-No API key or extra account is required. With **Use account mounts** on, Blish’s optional **Account** and **Unlocks** permissions dim locked mounts in settings. **Progression** checks Skyscale’s Combat Launch mastery. GW2 handles cooldowns.
+No API key or extra account is required. With **Use account mounts** on, Blish’s optional **Account** and **Unlocks** permissions dim locked mounts in settings.
+
+**Skyscale in combat** requires [Combat Launch](https://wiki.guildwars2.com/wiki/Combat_Launch), tier 5 of Flight Training. GW2 uses your regular Skyscale shortcut and enforces a three-minute recharge. Enable **Progression** in Blish to let the wheel check training. **Check Combat Launch** means training is unknown and you can still try. **Train Combat Launch** means the mastery is missing.
 
 ## How it was made
 

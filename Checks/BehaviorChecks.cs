@@ -147,7 +147,229 @@ namespace MountSelector
             Frame(5600, true);
             Expect(Frame(5650, false) == raptor, "ordinary first slot on next press");
             MountedGestures();
+            SkyscaleCombat();
+            SkiffGestures();
+            FishingGestures();
             Console.WriteLine($"Quoxdoo's Mount Wheel passed {_checks} behavior checks.");
+        }
+
+        private static void SkiffGestures()
+        {
+            var wheel = new Wheel();
+            var mounts = Mount.All.Take(4).ToArray();
+            var bottom = mounts[2]; // Warclaw would still be usable if a blocked skiff fell through in combat.
+            var last = mounts[1];
+            var fighting = new MountCombat(true, MapType.Public);
+            var options = new WheelBehavior("first", centerLast: true);
+            double now = 0;
+            Mount Frame(bool held, int x = 500, int y = 500, bool available = true, bool combat = false,
+                        bool allowed = true, bool visible = true, int size = 480, int height = 1000,
+                        MountType riding = MountType.None, int elapsed = 25) =>
+                wheel.Step(allowed, held, x, y, 1000, height, size, () => mounts, riding, now += elapsed,
+                    options, last, visible, combat: combat ? fighting : default, skiffAvailable: available);
+
+            Expect(!Mount.All.Contains(Mount.Skiff) && Mount.Riding(MountType.Skiff) == null,
+                "Summon Skiff is not a mount or a dismount shortcut");
+            Frame(false);
+            Frame(true);
+            Expect(wheel.SkiffVisible && wheel.Items.SequenceEqual(mounts), "skiff preserves ordinary slots");
+            Expect(Frame(true, y: 795) == null && wheel.Show && wheel.Highlight == Mount.Skiff && wheel.Selected == -1,
+                "hover near the tab edge names Skiff without selecting the mount underneath");
+            Expect(Frame(false, y: 795) == Mount.Skiff && !wheel.Open && !wheel.SkiffVisible &&
+                Frame(false, y: 795) == null, "one summon on release only");
+            Frame(true);
+            Expect(Frame(false) == mounts[0], "skiff never replaces a quick tap");
+            Frame(true);
+            Frame(true, y: 762);
+            Expect(Frame(false) == last, "backtracking off skiff restores the center action");
+            Frame(true);
+            Frame(true, y: 762);
+            Expect(Frame(false, y: 645) == bottom, "returning to the bottom portrait chooses the mount");
+            Frame(true);
+            Expect(Frame(false, x: 850) == mounts[1], "ordinary flick past the ring still works");
+            Frame(true);
+            Expect(Frame(false, y: 238) == mounts[0], "no matching skiff sector at the top");
+            foreach (var (dx, dy, choice) in new[] {
+                (0, 231, bottom), (0, 232, Mount.Skiff), (0, 298, Mount.Skiff), (0, 299, bottom),
+                (57, 250, Mount.Skiff), (-57, 250, Mount.Skiff), (58, 250, bottom), (-58, 250, bottom)
+            })
+            {
+                Frame(true);
+                Frame(true, 500 + dx, 500 + dy);
+                Expect(wheel.Highlight == choice, $"single skiff hover at {dx},{dy}");
+                Expect(Frame(false, 500 + dx, 500 + dy) == choice, $"bounded skiff sector at {dx},{dy}");
+            }
+
+            Frame(true, available: false);
+            Frame(true, y: 762);
+            Expect(!wheel.SkiffVisible && Frame(false, y: 762) == bottom, "new proximity cannot steal an open wedge");
+            Frame(true);
+            Frame(true, y: 762, available: false);
+            Expect(wheel.SkiffVisible && Frame(false, y: 762, available: false) == null,
+                "lost proximity cannot fall through to Warclaw");
+            Frame(true);
+            Frame(true, y: 762);
+            Expect(Frame(false, y: 762, combat: true) == null, "combat on release prevents summoning");
+            Frame(true, combat: true);
+            Frame(true, y: 762, combat: true);
+            Expect(Frame(false, y: 762) == Mount.Skiff, "combat ended while aiming at the skiff");
+            Frame(true);
+            Expect(Frame(false, y: 762) == Mount.Skiff, "fresh eligible gesture after combat");
+            Frame(true);
+            Frame(true, y: 762);
+            Expect(Frame(false, y: 762, allowed: false) == null && !wheel.SkiffVisible, "cancel while aiming at skiff");
+            Frame(false);
+            Frame(true);
+            Expect(Frame(false, y: 762, height: 960) == null && !wheel.Open, "resize cancels a skiff flick");
+
+            options = default;
+            Frame(false);
+            foreach (var preset in Enum.GetValues<WheelSize>())
+            {
+                int size = (int)preset;
+                Frame(true, x: 999, y: 999, size: size);
+                int targetY = wheel.Y + 295 * wheel.Size / 480;
+                Expect(wheel.SkiffVisible && wheel.ExtraHeight == (70 * size + 479) / 480 &&
+                    wheel.Y + 298 * wheel.Size / 480 < 1000 &&
+                    Frame(false, wheel.X, targetY, size: size) == Mount.Skiff, "visible skiff at bottom right " + preset);
+            }
+            Frame(true, y: 958);
+            Expect(wheel.Highlight == null && Frame(false, y: 958) == null,
+                "inward clamping alone must not trigger a skiff");
+            Frame(true, x: 0, y: 0, height: 320);
+            Expect(wheel.Size + wheel.ExtraHeight <= 320 && wheel.Y + 298 * wheel.Size / 480 < 320 &&
+                Frame(false, wheel.X, wheel.Y + 295 * wheel.Size / 480, height: 320) == Mount.Skiff,
+                "short screen scales the outer target together with the wheel");
+            Expect(Frame(true, riding: MountType.Skiff) == null && !wheel.Open && Frame(false, y: 762) == null,
+                "already on a skiff never triggers a dismount or summon");
+            Expect(Frame(true, riding: MountType.Skimmer) == Mount.Riding(MountType.Skimmer),
+                "pressing on Skimmer only dismounts");
+            Frame(true, y: 762, elapsed: Wheel.TapMs + 1);
+            Expect(wheel.Highlight == Mount.Skiff && Frame(false, y: 762) == Mount.Skiff,
+                "switch to skiff once dismount is confirmed");
+
+            options = new WheelBehavior(actionCamera: true);
+            Frame(false, visible: false);
+            Frame(true, visible: false);
+            Frame(true);
+            Frame(true, y: 762);
+            Expect(Frame(false, visible: false) == Mount.Skiff, "skiff uses last visible Action Camera aim");
+            mounts = Array.Empty<Mount>();
+            options = new WheelBehavior("first", centerLast: true);
+            Frame(false);
+            Frame(true);
+            Expect(wheel.SkiffVisible && wheel.Open && Frame(false) == null, "skiff alone is never the first-mount tap");
+            Frame(true);
+            Expect(Frame(false, x: 650) == null, "no phantom wedge on skiff-only wheel");
+            Frame(true);
+            Expect(Frame(false, y: 762) == Mount.Skiff, "skiff works without selected mounts");
+            Frame(true, available: false);
+            Expect(!wheel.Open && !wheel.SkiffVisible, "no wheel when every target is hidden");
+        }
+
+        private static void FishingGestures()
+        {
+            var wheel = new Wheel();
+            var mounts = Mount.All.Take(4).ToArray();
+            var bottom = mounts[2]; // Warclaw could be selected in combat if a blocked action fell through.
+            var last = mounts[1];
+            var options = new WheelBehavior("first", centerLast: true);
+            var combat = new MountCombat(true, MapType.Public);
+            double now = 0;
+            Mount Frame(bool held, int dx = 0, int dy = 0, bool skiff = true, bool fishing = true,
+                        bool fighting = false, MountType riding = MountType.None) =>
+                wheel.Step(true, held, 500 + dx, 500 + dy, 1000, 1000, 480, () => mounts, riding,
+                    now += 25, options, last, combat: fighting ? combat : default,
+                    skiffAvailable: skiff, fishingAvailable: fishing);
+
+            Frame(false);
+            Frame(true);
+            Expect(wheel.SkiffVisible && wheel.FishingVisible && !Mount.All.Contains(Mount.Fishing) &&
+                wheel.Items.SequenceEqual(mounts), "both mastery actions leave the mount slots intact");
+            Expect(Frame(false) == mounts[0], "mastery actions leave Quick tap intact");
+            Frame(true);
+            Frame(true, 60, 258);
+            Expect(wheel.Highlight == Mount.Skiff && wheel.Selected == -1, "right tab highlights Skiff");
+            Expect(Frame(true, -60, 258) == null && wheel.Highlight == Mount.Fishing && wheel.Selected == -1,
+                "crossing into Fishing on the left updates hover without sending a shortcut");
+            Expect(Frame(false, -60, 258) == Mount.Fishing && !wheel.FishingVisible && !wheel.SkiffVisible &&
+                Frame(false, -60, 258) == null, "Fishing fires once on release and clears both tabs");
+            Frame(true);
+            Frame(true, -90, 246);
+            Expect(Frame(false) == last, "backtracking from Fishing restores the previous mount");
+            foreach (var (dx, dy, choice) in new[] {
+                (-108, 220, bottom), (-107, 220, Mount.Fishing), (-1, 265, Mount.Fishing),
+                (0, 265, Mount.Skiff), (1, 265, Mount.Skiff), (107, 220, Mount.Skiff), (108, 220, bottom),
+                (-60, 224, bottom), (-60, 225, Mount.Fishing), (-60, 291, Mount.Fishing), (-60, 292, bottom),
+                (60, 224, bottom), (60, 225, Mount.Skiff), (60, 291, Mount.Skiff), (60, 292, bottom)
+            })
+            {
+                Frame(true);
+                Frame(true, dx, dy);
+                Expect(wheel.Highlight == choice, $"paired mastery hover at {dx},{dy}");
+                Expect(Frame(false, dx, dy) == choice, $"paired mastery boundary at {dx},{dy}");
+            }
+
+            Frame(true, skiff: false);
+            Expect(wheel.FishingVisible && !wheel.SkiffVisible && Frame(false, 45, 255) == Mount.Fishing,
+                "a centered Fishing tab stays centered when Skiff becomes available");
+            Frame(true, fishing: false);
+            Expect(Frame(false, -45, 255) == Mount.Skiff, "new Fishing availability cannot split an open Skiff tab");
+            Frame(true);
+            Frame(true, -45, 255, fishing: false);
+            Expect(wheel.FishingVisible && Frame(false, -45, 255, fishing: false) == null,
+                "lost Fishing cannot send Skiff or the mount underneath");
+            Frame(true);
+            Expect(Frame(false, 45, 255, skiff: false) == null, "lost Skiff cannot send Fishing");
+            Frame(true);
+            Expect(Frame(false, -90, 246, fighting: true) == null, "combat on release blocks Fishing");
+            Frame(true);
+            Expect(Frame(false, 90, 246, fighting: true) == null, "combat on release blocks Skiff");
+            Frame(true, fighting: true);
+            Frame(true, -90, 246, fighting: true);
+            Expect(wheel.Highlight == Mount.Fishing && Frame(false, -90, 246) == Mount.Fishing,
+                "Fishing becomes usable when combat ends during the gesture");
+            Expect(Frame(true, riding: MountType.Skiff) == null && !wheel.Open && Frame(false, 90, 246) == null,
+                "neither mastery fires while steering a skiff");
+
+            mounts = Array.Empty<Mount>();
+            Frame(true, skiff: false);
+            Expect(wheel.Show && wheel.ExtraHeight == 70 && Frame(false, 0, 298, skiff: false) == Mount.Fishing,
+                "Fishing alone gets space below the wheel even with all mounts hidden");
+            Frame(true, skiff: false);
+            Expect(Frame(false, 58, 250, skiff: false) == null, "single Fishing tab ends at thirteen degrees");
+        }
+
+        private static void SkyscaleCombat()
+        {
+            var sky = Mount.Riding(MountType.Skyscale);
+            var mounts = new[] { sky };
+            var wheel = new Wheel();
+            var options = new WheelBehavior("skyscale", centerLast: true);
+            var combat = new MountCombat(true, MapType.Public, false);
+            Mount Frame(int ms, bool held, int x = 500, MountType riding = MountType.None) =>
+                wheel.Step(true, held, x, 500, 1000, 1000, 480, () => mounts, riding, ms, options, sky, combat: combat);
+
+            Frame(0, false);
+            Frame(10, true);
+            Expect(Frame(70, false) == null, "untrained Skyscale quick tap");
+            Frame(100, true);
+            Frame(350, true);
+            Expect(wheel.Highlight == sky && Frame(360, false) == null, "untrained Skyscale center");
+            Frame(400, true);
+            Frame(650, true, 640);
+            Expect(wheel.Highlight == sky && Frame(660, false, 640) == null, "untrained Skyscale wedge");
+            Expect(Frame(700, true, riding: MountType.Skyscale) == sky, "dismount never needs Combat Launch");
+            Frame(720, false);
+            Frame(800, true);
+            combat = new MountCombat(true, MapType.Public, true);
+            Expect(Frame(850, false) == sky, "mastery confirmed mid-gesture");
+            Frame(900, true);
+            combat = new MountCombat(true, MapType.Public, false);
+            Expect(Frame(950, false) == null, "new information blocks the same release");
+            Frame(1000, true);
+            combat = default;
+            Expect(Frame(1050, false) == sky, "combat ended while holding");
         }
 
         private static void MountedGestures()
