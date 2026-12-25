@@ -1,1 +1,1 @@
-Hold a key or mouse button, point at a mount and release to ride. Tap to dismount or hold to switch. Import your GW2 shortcuts, arrange your wheel and use Action Camera with one key.
+Switch mounts with one key or mouse button. Hold, point and release to ride. Tap to dismount. In 1.8.3, the same wheel lets you equip your fishing rod or summon your skiff near water.
