@@ -121,10 +121,50 @@ namespace MountSelector
             }
         }
 
+        private static void JadeAndRift()
+        {
+            Expect(string.Join(",", Array.ConvertAll(MountBindings.MasteryOrder, m => m.Id)) == "fishing,skiff,jade,rift",
+                "mastery shortcuts follow F11 order independently of wheel positions");
+            const string jade = "<action id='206' name='Jade-Wegmarke' device='Keyboard' button='74' mod='4'/>";
+            const string rift = "<action id='207' device='Mouse' button='3' device2='Keyboard' button2='82' mod2='2'/>";
+            const string raptor = "<action id='155' device='Keyboard' button='49'/>";
+            const string water = "<action id='204' device='Keyboard' button='7' mod='2'/>" +
+                                 "<action id='205' device='Keyboard' button='48' mod='2'/>";
+            const string shared = "<action id='196' name='Scan for Rift' device='Keyboard' button='82' mod='2'/>";
+            var pair = Profile(jade + rift);
+            Expect(pair.Count == 2 && pair["jade"] == "Alt+J" && pair["rift"] == "Ctrl+R",
+                "dedicated Jade and Rift actions, including a secondary keyboard slot");
+            var punctuation = Profile("<action id='206' device='Keyboard' button='14' mod='2'/>" +
+                                      "<action id='207' device='Keyboard' button='3' mod='2'/>");
+            Expect(punctuation["jade"] == "Ctrl+OemSemicolon" && punctuation["rift"] == "Ctrl+OemQuotes",
+                "US semicolon and apostrophe shortcuts remain distinct");
+            var all = Profile(raptor + water + jade + rift);
+            Expect(all.Count == 6 && all["dismount"] == "X" && all["raptor"] == "D1" &&
+                all["skiff"] == "Ctrl+D0" && all["fishing"] == "Ctrl+OemMinus" &&
+                all["jade"] == "Alt+J" && all["rift"] == "Ctrl+R", "mounts with all four mastery skills");
+            var older = Retain(raptor + water);
+            Expect(older.Keep("jade", "Alt+J") && older.Keep("rift", "Ctrl+R") &&
+                !older.Keep("jade", "Ctrl+D0") && !older.Keep("rift", "D1"),
+                "older exports preserve only unclaimed Jade and Rift keys");
+            var partial = Retain(rift);
+            Expect(partial.Keep("dismount", "X") && partial.Keep("raptor", "D1") &&
+                partial.Keep("jade", "Alt+J") && partial.Keep("skiff", "Ctrl+D0") &&
+                !partial.Keep("fishing", "Ctrl+R"), "Rift-only export preserves independent keys");
+            var unbound = Retain(raptor + "<action id='206'/><action id='207'/>");
+            Expect(!unbound.Keep("jade", "Alt+J") && !unbound.Keep("rift", "Ctrl+R"),
+                "explicitly unbound Jade and Rift clear the corresponding shortcuts");
+            Expect(Profile(shared + rift).Count == 0 &&
+                Profile(jade + "<action id='207' device='Keyboard' button='74' mod='4'/>").Count == 0,
+                "reject conflicting mastery shortcuts including Activate Mastery Skill");
+            Expect(Profile(shared + "<action id='208' name='Set Jade Bot Waypoint' device='Keyboard' button='74'/>").Count == 0,
+                "ignore misleading labels on shared mastery and Skyscale Leap");
+        }
+
         internal static void Run()
         {
             Fishing();
             Skiff();
+            JadeAndRift();
             var all = Profile("""
                 <!-- Localized labels do not affect action IDs. -->
                 <action name="Rapace" id="155" device="Keyboard" button="49" mod="2"/>

@@ -15,14 +15,18 @@ namespace MountSelector
         // (196), which can refer to a different mastery at any moment.
         private const int StartFishing = 204;
         private const int SummonSkiff = 205;
-        private static bool IsMastery(int id) => id == StartFishing || id == SummonSkiff;
+        private const int SetJadeBotWaypoint = 206;
+        private const int ScanForRift = 207;
+        private static bool IsMastery(int id) =>
+            id is StartFishing or SummonSkiff or SetJadeBotWaypoint or ScanForRift;
         private static readonly Dictionary<int, string> Actions = new Dictionary<int, string>
         {
             [MountDismount] = "dismount",
             [155] = "raptor", [156] = "springer", [157] = "skimmer",
             [158] = "jackal", [159] = "griffon", [161] = "roller_beetle",
             [169] = "warclaw", [170] = "skyscale", [203] = "turtle",
-            [StartFishing] = "fishing", [SummonSkiff] = "skiff"
+            [StartFishing] = "fishing", [SummonSkiff] = "skiff",
+            [SetJadeBotWaypoint] = "jade", [ScanForRift] = "rift"
         };
 
         // F11 lists the individual actions in ID order. Neither the atlas
@@ -31,6 +35,11 @@ namespace MountSelector
             .Where(action => action.Key != MountDismount && !IsMastery(action.Key))
             .OrderBy(action => action.Key)
             .Select(action => Mount.All.Single(m => m.Id == action.Value)).ToArray();
+
+        internal static readonly Mount[] MasteryOrder = Actions
+            .Where(action => IsMastery(action.Key))
+            .OrderBy(action => action.Key)
+            .Select(action => Mount.Masteries.Single(m => m.Id == action.Value)).ToArray();
 
         internal static IReadOnlyDictionary<string, string> Read(Stream input) => Read(input, out _);
 
@@ -94,7 +103,7 @@ namespace MountSelector
             return result;
         }
 
-        // Older exports may omit either mastery. Mastery-only exports may omit mounts.
+        // Older exports may omit masteries. Mastery-only exports may omit mounts.
         // Never carry over a key now assigned to another GW2 action.
         internal sealed class RetainedKeys
         {

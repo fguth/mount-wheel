@@ -13,11 +13,36 @@ namespace MountSelector
 {
     internal sealed class WheelEditor : Control
     {
-        private const int Diameter = 236, GridLeft = 248;
+        internal const int GridLeft = 316;
+        private const int BoardHeight = 272, CenterX = 156;
+        internal bool ShowMasteries { get; set; }
+        // Use all available height at rest. While dragging, reserve the full
+        // orbit so the clock marks stay put even when crossing twelve o'clock.
+        private readonly struct Dial
+        {
+            internal readonly int Size;
+            internal readonly Point Offset;
+            internal Dial(MasteryLayout positions)
+            {
+                const int full = MasteryLayout.Extent - Wheel.ArtworkSize / 2;
+                int top = positions?.Padding(0, Mastery.All) ?? full;
+                int bottom = positions?.Padding(2, Mastery.All) ?? full;
+                Size = Math.Min(230, (BoardHeight - 8) * Wheel.ArtworkSize / (Wheel.ArtworkSize + top + bottom)) / 2 * 2;
+                int centerY = BoardHeight / 2 + (top - bottom) * Size / (2 * Wheel.ArtworkSize);
+                Offset = new Point(CenterX - Size / 2, centerY - Size / 2);
+            }
+            internal double X(Point p) => (p.X - CenterX) * (double)Wheel.ArtworkSize / Size;
+            internal double Y(Point p) => (p.Y - Offset.Y - Size / 2) * (double)Wheel.ArtworkSize / Size;
+        }
+        private Dial _dial;
+        private static readonly Dial DragDial = new Dial(null);
+        private Point _grab;
         private readonly Preferences _prefs;
         private readonly Func<IReadOnlyCollection<string>> _current;
         private readonly Func<WheelArt> _art;
         private readonly WheelDrag _drag = new WheelDrag();
+        private readonly MasteryDrag _mastery = new MasteryDrag();
+        private MasteryLayout _positions;
         private WheelLayout _layout;
         private Mount _pressedTile;
         private IReadOnlyCollection<string> _lastAccount;
@@ -33,7 +58,7 @@ namespace MountSelector
             _current = current;
             _art = art;
             SpriteBatchParameters = new SpriteBatchParameters(transformMatrix: Matrix.Identity);
-            Size = new Point(668, Diameter);
+            Size = new Point(568, BoardHeight);
             Sync();
         }
 
@@ -42,8 +67,11 @@ namespace MountSelector
             var account = _current();
             var mode = _prefs.List.Value;
             var saved = _prefs.Layout.Value;
-            if (_layout != null && account == _lastAccount && mode == _lastMode && saved == _lastSaved) return;
+            if (_layout != null && account == _lastAccount && mode == _lastMode && saved == _lastSaved &&
+                _positions == _prefs.Positions) return;
             CancelEdit();
+            _positions = _prefs.Positions;
+            _dial = new Dial(_positions);
             _layout = _prefs.GetLayout(account);
             _lastSaved = saved;
             _lastMode = mode;
@@ -54,14 +82,16 @@ namespace MountSelector
         {
             Sync();
             _prefs.Layout.Value = _layout.ResetOrder();
+            _prefs.MasteryPositions.Value = "";
             Sync();
         }
 
         private static Rectangle Card(int slot) =>
-            new Rectangle(GridLeft + slot % 3 * 141, 29 + slot / 3 * 70, 135, 64);
+            new Rectangle(GridLeft + slot % 3 * 85, 36 + slot / 3 * 60, 81, 56);
 
-        private static Mount TileAt(Point p)
+        private Mount TileAt(Point p)
         {
+            if (ShowMasteries || p.X < GridLeft) return null;
             for (int slot = 0; slot < MountBindings.ControlOrder.Length; slot++)
                 if (Card(slot).Contains(p)) return MountBindings.ControlOrder[slot];
             return null;
@@ -89,6 +119,7 @@ namespace MountSelector
         private void CancelEdit()
         {
             _drag.Cancel();
+            _mastery.Cancel();
             _pressedTile = null;
         }
 
@@ -101,9 +132,16 @@ namespace MountSelector
             _origin = AbsoluteBounds.Location;
             _hoveredOnPress = GameService.Input.Mouse.ActiveControl == this;
             var p = RelativeMousePosition;
+            var skill = _positions.Hit(_dial.X(p), _dial.Y(p), Mastery.All);
+            if (skill != null)
+            {
+                _grab = p;
+                _mastery.Press(_positions, skill, _dial.X(p), _dial.Y(p));
+                return;
+            }
             var tile = TileAt(p);
             if (tile != null && _layout.CanChoose(tile)) _pressedTile = tile;
-            else _drag.Press(_layout, p.X, p.Y, Diameter);
+            else _drag.Press(_layout, p.X - _dial.Offset.X, p.Y - _dial.Offset.Y, _dial.Size);
         }
 
         protected override void OnLeftMouseButtonReleased(MouseEventArgs e)
@@ -114,14 +152,24 @@ namespace MountSelector
             string next = null;
             if (CanEdit() && _origin == AbsoluteBounds.Location)
             {
-                if (_pressedTile != null && _pressedTile == TileAt(p)) next = _layout.Toggle(_pressedTile);
-                else next = _drag.Release(_layout, p.X, p.Y, Diameter);
+                if (_mastery.Active)
+                {
+                    var preview = PreviewAt(p);
+                    if (preview != null && preview != _positions)
+                        _prefs.MasteryPositions.Value = preview.Save();
+                }
+                else if (_pressedTile != null && _pressedTile == TileAt(p)) next = _layout.Toggle(_pressedTile);
+                else next = _drag.Release(_layout, p.X - _dial.Offset.X, p.Y - _dial.Offset.Y, _dial.Size);
             }
             CancelEdit();
-            if (next == null) return;
-            _prefs.Layout.Value = next;
+            if (next != null) _prefs.Layout.Value = next;
             Sync();
         }
+
+        private bool DragStarted(Point p) => Math.Abs(p.X - _grab.X) >= 4 || Math.Abs(p.Y - _grab.Y) >= 4;
+
+        private MasteryLayout PreviewAt(Point p) => !DragStarted(p) ? _positions :
+            _mastery.Preview(DragDial.X(p), DragDial.Y(p));
 
         protected override void OnMouseLeft(MouseEventArgs e)
         {
@@ -138,7 +186,7 @@ namespace MountSelector
         public override void DoUpdate(GameTime gameTime)
         {
             Sync();
-            if ((_drag.Active || _pressedTile != null) &&
+            if ((_drag.Active || _mastery.Active || _pressedTile != null) &&
                 (!CanEdit() || _origin != AbsoluteBounds.Location || !BlocksGameplay ||
                  (_hoveredOnPress && GameService.Input.Mouse.ActiveControl != this)))
                 CancelEdit();
@@ -150,21 +198,42 @@ namespace MountSelector
             if (art == null) return;
             var p = RelativeMousePosition;
             var items = _layout.Items;
-            int target = MouseOver ? WheelDrag.Hit(p.X, p.Y, Diameter, items.Length, !_drag.Active) : WheelDrag.Outside;
-            var tile = MouseOver && !_drag.Active ? TileAt(p) : null;
+            int target = MouseOver && !_mastery.Active
+                ? WheelDrag.Hit(p.X - _dial.Offset.X, p.Y - _dial.Offset.Y, _dial.Size, items.Length, !_drag.Active)
+                : WheelDrag.Outside;
+            var tile = MouseOver && !_drag.Active && !_mastery.Active ? TileAt(p) : null;
             int selected = tile == null ? target : Array.IndexOf(items, tile);
-            art.Draw(batch, this, Diameter, items, selected, Hint.Choose, dragged: _drag.Source,
-                hiding: target == WheelDrag.Center);
+            double x = _dial.X(p), y = _dial.Y(p);
+            var skill = _mastery.Active ? Mount.Masteries[_mastery.Index] :
+                MouseOver && !_drag.Active ? _positions.Hit(x, y, Mastery.All) : null;
+            bool moving = _mastery.Active && DragStarted(p);
+            var preview = moving ? PreviewAt(p) : _positions;
+            var dial = moving ? DragDial : _dial;
+            art.Draw(batch, this, dial.Size, items, selected, Hint.Choose, dragged: _drag.Source,
+                hiding: target == WheelDrag.Center, centerMount: skill, offset: dial.Offset,
+                layout: preview ?? _positions, visible: Mastery.All, dragOrigin: moving ? _positions : null);
 
-            string help = tile != null && !_layout.CanChoose(tile) ? $"{tile.Name} is locked on this account." :
-                tile?.Id == "skyscale" ? "Combat Launch • Flight Training tier 5 • 3 min recharge" :
+            bool water = skill == Mount.Fishing || skill == Mount.Skiff;
+            string help = _mastery.Active ? preview == null ? "Release to cancel." :
+                water ? "Release to place Fishing and Skiff.\nMove to the center to cancel." :
+                    "Release to place the icon.\nMove to the center to cancel." :
+                skill != null ? _prefs.Status(skill) == Hint.SetKey ? $"{skill.Name} needs a key in Shortcuts." :
+                    water ? "Drag either icon to move Fishing and Skiff together." :
+                    "Drag around the rim to move this icon." :
+                _drag.Active ? "Drop on a mount to swap.\nDrop in the center to hide." :
+                ShowMasteries ? "Drag icons around the rim.\nFishing and Skiff move together." :
+                tile != null && !_layout.CanChoose(tile) ? $"{tile.Name} is locked on this account." :
+                tile?.Id == "skyscale" ? "Combat Launch needs Flight Training tier 5." :
+                tile != null ? $"Click to {(_layout.Contains(tile) ? "hide" : "show")} {tile.Name}." :
                 _lastAccount?.Count == 0 ? "No mounts unlocked yet." :
                 items.Length == 0 ? "Click a mount to add it." :
-                "Drag to swap. Drop in the center to hide.";
+                "Drag icons on the wheel to rearrange.\nClick a mount to show or hide it.";
             float ui = GameService.Graphics.UIScaleMultiplier;
-            var area = PixelText.Rect(this, new Rectangle(GridLeft, 0, Width - GridLeft, 25), ui);
-            PixelText.Draw(batch, this, help, PixelText.Fit(help, PixelText.Font(14, ui), area.Width), area, Gold);
-            for (int slot = 0; slot < MountBindings.ControlOrder.Length; slot++)
+            var area = PixelText.Rect(this, new Rectangle(GridLeft, 219, Width - GridLeft, 50), ui);
+            var font = PixelText.Font(12, ui);
+            var wrapped = PixelText.Wrap(help, ref font, area.Width, area.Height);
+            PixelText.Draw(batch, this, wrapped, font, area, skill != null || _drag.Active ? Gold : new Color(176, 175, 168));
+            for (int slot = 0; !ShowMasteries && slot < MountBindings.ControlOrder.Length; slot++)
             {
                 var mount = MountBindings.ControlOrder[slot];
                 DrawCard(batch, art, mount, Card(slot), mount == tile, ui);
@@ -179,20 +248,18 @@ namespace MountSelector
             bool on = _layout.Contains(m), enabled = _layout.CanChoose(m);
             var pixel = ContentService.Textures.Pixel;
             var panel = PixelText.Rect(this, card, ui);
-            batch.DrawOnCtrl(this, pixel, panel, Gold * (!enabled ? .08f : hover ? .95f : on ? .5f : .23f));
-            int border = Math.Max(1, (int)Math.Round(ui));
-            panel.Inflate(-border, -border);
-            var fill = hover && enabled ? new Color(72, 62, 43) : on ? new Color(44, 42, 34) : new Color(22, 24, 25);
-            batch.DrawOnCtrl(this, pixel, panel, fill * .95f);
-            card.Inflate(-1, -1);
-            art.Portrait(batch, this, m, PixelText.Rect(this, new Rectangle(card.Center.X - 24, card.Y - 2, 48, 48), ui),
+            var fill = hover && enabled ? new Color(103, 84, 50) : new Color(17, 19, 20);
+            batch.DrawOnCtrl(this, pixel, panel, fill * (!enabled ? .24f : hover ? .78f : .51f));
+            if (hover && enabled)
+                batch.DrawOnCtrl(this, pixel, new Rectangle(panel.X, panel.Bottom - 2, panel.Width, 2), Gold * .8f);
+            art.Portrait(batch, this, m, PixelText.Rect(this, new Rectangle(card.Center.X - 19, card.Y, 38, 38), ui),
                 Color.White * (!enabled ? .23f : on || hover ? 1 : .7f));
-            var name = PixelText.Rect(this, new Rectangle(card.X, card.Bottom - 20, card.Width, 20), ui);
-            PixelText.Draw(batch, this, m.Name, PixelText.Font(14, ui), name,
+            var name = PixelText.Rect(this, new Rectangle(card.X + 2, card.Bottom - 21, card.Width - 4, 20), ui);
+            PixelText.Draw(batch, this, m.Name, PixelText.Fit(m.Name, PixelText.Font(13, ui), name.Width), name,
                 on ? new Color(255, 240, 210) : Color.White * (enabled ? .76f : .4f), HorizontalAlignment.Center);
             int state = (on ? 3 : 0) + (!enabled ? 2 : hover ? 1 : 0);
             batch.DrawOnCtrl(this, Checkable.TextureRegionsCheckbox[state],
-                PixelText.Rect(this, new Rectangle(card.Right - 26, card.Y - 4, 32, 32), ui));
+                PixelText.Rect(this, new Rectangle(card.Right - 21, card.Y - 3, 26, 26), ui));
         }
     }
 }

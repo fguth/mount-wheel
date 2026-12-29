@@ -26,6 +26,7 @@ namespace MountSelector
         {
             if (!_active || mount == null) return shortcut;
             if (_wvw) return Hint.InCombat;
+            if (mount == Mount.Rift) return shortcut;
             if (mount.Id != "skyscale")
                 return mount.Id == "warclaw" || mount.Id == "skimmer" ? shortcut : Hint.InCombat;
             if (_combatLaunch == false) return Hint.TrainLaunch;
@@ -48,7 +49,7 @@ namespace MountSelector
     {
         private enum Terrain { Ground, Wvw, Surface, Underwater, Air }
         private Terrain _terrain;
-        private bool _waterSkillsMap;
+        private bool _masteryMap, _openWorld;
         private float _elevation;
         private int _sampleMap;
         private double _sampleTime;
@@ -59,7 +60,7 @@ namespace MountSelector
         internal void Reset()
         {
             _terrain = Terrain.Ground;
-            _waterSkillsMap = false;
+            _masteryMap = _openWorld = false;
             _sampleMap = 0;
             _descendingSamples = 0;
         }
@@ -72,11 +73,16 @@ namespace MountSelector
         // MumbleLink gives elevation in metres, not shoreline distance or the
         // depth at the cursor. Always also covers inland lakes and high docks.
         internal bool OfferSkiff(SkiffMode mode) =>
-            _waterSkillsMap && _terrain != Terrain.Air && _terrain != Terrain.Underwater &&
+            _masteryMap && _terrain != Terrain.Air && _terrain != Terrain.Underwater &&
             (mode == SkiffMode.Always || (mode == SkiffMode.NearWater && _elevation <= 6f));
 
         // A fishing pole needs footing on land or on an anchored skiff.
         internal bool OfferFishing(SkiffMode mode) => _terrain != Terrain.Surface && OfferSkiff(mode);
+
+        // Mumble doesn't report waypoint cooldowns or active rifts. GW2 is
+        // responsible for those checks when the player releases the trigger.
+        internal bool OfferJade => _openWorld && _terrain == Terrain.Ground;
+        internal bool OfferRift => _masteryMap;
 
         internal void Update(double nowMs, int mapId, MapType mapType, float x, float y, float z)
         {
@@ -91,7 +97,8 @@ namespace MountSelector
             bool wvw = IsWvw(mapType);
             double elapsed = nowMs - _sampleTime;
             if (_sampleMap != mapId || elapsed < 0 || elapsed > 350) Reset();
-            _waterSkillsMap = !wvw && mapType != MapType.Pvp;
+            _masteryMap = !wvw && mapType != MapType.Pvp;
+            _openWorld = mapType == MapType.Public;
             _elevation = z;
             // Only infer swimming below sea level. Elevated lakes and the
             // shallow margin around a shoreline keep the ordinary wheel.

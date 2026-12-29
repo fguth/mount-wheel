@@ -40,7 +40,7 @@ namespace MountSelector
         }
 
         // Called only on request. Never fall back to an older profile when
-        // the latest export is incomplete, invalid or has no mount bindings.
+        // the latest export is incomplete, invalid or has no wheel bindings.
         internal static Profile ReadLatest()
         {
             try
@@ -84,10 +84,10 @@ namespace MountSelector
                 }
                 if (keys.Count == 0) return new Profile("No usable wheel shortcuts found.");
                 int mounts = MountBindings.ControlOrder.Count(m => keys.ContainsKey(m.Id));
+                int skills = MountBindings.MasteryOrder.Count(m => keys.ContainsKey(m.Id));
                 var actions = new List<string>();
                 if (mounts > 0) actions.Add($"{mounts} mount{(mounts == 1 ? "" : "s")}");
-                if (keys.ContainsKey("fishing")) actions.Add("Fishing");
-                if (keys.ContainsKey("skiff")) actions.Add("Skiff");
+                if (skills > 0) actions.Add($"{skills} skill{(skills == 1 ? "" : "s")}");
                 var summary = actions.Count == 0 ? "Dismount only" : string.Join(" + ", actions);
                 return new Profile($"{ShortName(latest)} · {summary}", keys, retained);
             }

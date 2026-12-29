@@ -2,8 +2,7 @@ using System;
 
 namespace MountSelector
 {
-    // Only the settings preview has a finite outer edge and a hide target.
-    // Gameplay keeps its own tap-to-cancel and flick-past-the-rim semantics.
+    // The editor has a center hide target and portrait-only grab handles.
     internal sealed class WheelDrag
     {
         internal const int Outside = -2, Center = -1;

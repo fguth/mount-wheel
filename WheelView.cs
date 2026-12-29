@@ -41,14 +41,15 @@ namespace MountSelector
             {
                 _start = now;
                 _previous = -1;
-                Size = new Point(_wheel.Size, _wheel.Size + _wheel.ExtraHeight);
-                Location = new Point(_wheel.X - Width / 2, _wheel.Y - Width / 2);
+                Size = new Point(_wheel.Size + _wheel.ExtraWidth, _wheel.Size + _wheel.ExtraHeight);
+                Location = new Point(_wheel.X - _wheel.Size / 2 - _wheel.Left, _wheel.Y - _wheel.Size / 2 - _wheel.Top);
                 Visible = true;
             }
-            if (_previous != _wheel.Selected)
+            int highlight = _wheel.Highlight?.Art ?? -1;
+            if (_previous != highlight)
             {
                 _hover = now;
-                _previous = _wheel.Selected;
+                _previous = highlight;
             }
         }
 
@@ -57,9 +58,10 @@ namespace MountSelector
         protected override void Paint(SpriteBatch batch, Rectangle bounds)
         {
             if (!_wheel.Show) return;
-            Art.Draw(batch, this, Width, _wheel.Items, _wheel.Selected, _hint,
+            Art.Draw(batch, this, _wheel.Size, _wheel.Items, _wheel.Selected, _hint,
                 _motion ? Ease(_now - _start) : 1, _motion ? Ease(_now - _hover) : 1,
-                centerMount: _wheel.Highlight, combat: _combat, tabs: _wheel);
+                centerMount: _wheel.Highlight, combat: _combat, offset: new Point(_wheel.Left, _wheel.Top),
+                layout: _wheel.Layout, visible: _wheel.Visible, eligible: _wheel.Eligible);
         }
 
         protected override void DisposeControl()
@@ -73,7 +75,7 @@ namespace MountSelector
     // Only the gameplay view owns this instance.
     internal sealed class WheelArt : IDisposable
     {
-        private readonly Texture2D _dial, _spoke, _fans, _portraits, _smallPortraits, _names, _hints, _skiff, _fishing;
+        private readonly Texture2D _dial, _spoke, _fans, _portraits, _smallPortraits, _names, _hints, _tabs, _icons;
 
         internal WheelArt(ContentsManager content)
         {
@@ -84,8 +86,8 @@ namespace MountSelector
             _smallPortraits = content.GetTexture("portraits-small.png");
             _names = content.GetTexture("names.png");
             _hints = content.GetTexture("hints.png");
-            _skiff = content.GetTexture("skiff.png");
-            _fishing = content.GetTexture("fishing.png");
+            _tabs = content.GetTexture("mastery-tabs.png");
+            _icons = content.GetTexture("mastery-icons.png");
         }
 
         private static Rectangle Cell(int index, int size) =>
@@ -102,16 +104,21 @@ namespace MountSelector
             batch.DrawOnCtrl(host, atlas, bounds, Cell(mount.Art, atlas.Width / 3), tint);
         }
 
+        internal void SkillIcon(SpriteBatch batch, Control host, Mount skill, Rectangle bounds) =>
+            batch.DrawOnCtrl(host, _icons, bounds, new Rectangle(Array.IndexOf(Mount.Masteries, skill) * 128, 0, 128, 128), Color.White);
+
         internal void Draw(SpriteBatch batch, Control host, int size, Mount[] items, int selected, Hint hint,
                            double open = 1, double hover = 1, int dragged = -1, bool hiding = false,
                            Mount centerMount = null, MountCombat combat = default,
-                           Wheel tabs = null)
+                           Point offset = default, MasteryLayout layout = null,
+                           Mastery visible = Mastery.None, Mastery eligible = Mastery.All,
+                           MasteryLayout dragOrigin = null)
         {
             int count = items.Length;
             // The editor and live view both hit-test in HUD units. Convert once
             // here, before rounding the positions and sizes of the artwork.
             float ui = GameService.Graphics.UIScaleMultiplier;
-            var bounds = PixelText.Rect(host, new Rectangle(0, 0, size, size), ui);
+            var bounds = PixelText.Rect(host, new Rectangle(offset.X, offset.Y, size, size), ui);
             var center = bounds.Center;
             double scale = (double)size * ui / Wheel.ArtworkSize;
             var tint = Color.White * (float)(.72 + .28 * open);
@@ -157,25 +164,36 @@ namespace MountSelector
                 Draw(atlas, width, width, x, y, Cell(items[i].Art, atlas.Width / 3),
                     alpha: i == dragged || blocked ? .32f : unverified ? .62f : i == selected ? 1 : .92f);
             }
-            if (tabs?.HasTabs == true)
+            if (dragOrigin != null)
             {
-                // Match the fixed hit region even during the dial's opening animation.
-                void Tab(Mount action, Texture2D texture, double angle)
+                for (int i = 0; i < MasteryLayout.Stops; i++)
                 {
-                    bool blocked = !tabs.Available(action) || combat.Blocks(action);
-                    bool active = !blocked && centerMount == action;
-                    // Two 2x frames stacked vertically, aligned at the outer edge.
-                    int frameHeight = texture.Height / 2;
-                    double radius = Wheel.TabBottom - frameHeight / 4.0;
-                    Draw(texture, texture.Width / 2.0, frameHeight / 2.0, -radius * Math.Sin(angle), radius * Math.Cos(angle),
-                         new Rectangle(0, active ? frameHeight : 0, texture.Width, frameHeight),
-                         angle, blocked ? .38f : 1f, stationary: true);
+                    double a = Wheel.Angle(i, MasteryLayout.Stops);
+                    Draw(ContentService.Textures.Pixel, 7, 7, MasteryLayout.Radius * Math.Sin(a),
+                        -MasteryLayout.Radius * Math.Cos(a), angle: Math.PI / 4, alpha: .55f);
                 }
-                double tilt = tabs.SkiffVisible && tabs.FishingVisible ? Wheel.TabAngle : 0;
-                if (tabs.FishingVisible) Tab(Mount.Fishing, _fishing, tilt);
-                if (tabs.SkiffVisible) Tab(Mount.Skiff, _skiff, -tilt);
             }
-            if ((count == 0 && tabs?.HasTabs != true) || dragged >= 0)
+            for (int i = 0; i < Mount.Masteries.Length; i++)
+            {
+                var action = Mount.Masteries[i];
+                if ((visible & action.Skill) == 0) continue;
+                double a = layout.Angle(i);
+                double x = MasteryLayout.Radius * Math.Sin(a), y = -MasteryLayout.Radius * Math.Cos(a);
+                bool blocked = (eligible & action.Skill) == 0 || combat.Blocks(action);
+                bool active = !blocked && centerMount == action;
+                // Highlight both linked frames while dragging, but keep the
+                // individual icon and center label under the pointer distinct.
+                bool linked = dragOrigin != null && (centerMount == Mount.Fishing || centerMount == Mount.Skiff) &&
+                    (action == Mount.Fishing || action == Mount.Skiff);
+                float opacity = blocked ? .38f : !active && !linked && dragOrigin != null &&
+                    dragOrigin.Slot(i) != layout.Slot(i) ? .78f : 1f;
+                var frame = new Rectangle(layout.Frame(i, visible) * 320, active || linked ? 192 : 0, 320, 192);
+                // Rotate the paint, never the icon. Both stay on their hit target while opening.
+                Draw(_tabs, 160, 96, x, y, frame, a - Math.PI, opacity, stationary: true);
+                double icon = 70 * (active ? 1 + .065 * hover : 1);
+                Draw(_icons, icon, icon, x, y, new Rectangle(i * 128, 0, 128, 128), alpha: opacity, stationary: true);
+            }
+            if ((count == 0 && visible == Mastery.None) || dragged >= 0)
             {
                 PixelText.Draw(batch, host, count == 0 ? "Empty" : "Hide", PixelText.Font(14, ui),
                     bounds, hiding ? new Color(255, 160, 123) : new Color(255, 228, 173), HorizontalAlignment.Center);
@@ -189,14 +207,15 @@ namespace MountSelector
                 Hint.Unavailable => 6,
                 _ => -1
             };
-            Draw(_names, 144, 34, 0, hintRow >= 0 ? -9 : 0, new Rectangle(0, row * 68, 288, 68));
+            bool wrapped = row == 6 || row == 8 || row == 12 || row == 13;
+            Draw(_names, 144, 62, 0, hintRow < 0 ? 0 : wrapped ? -12 : -9, new Rectangle(0, row * 124, 288, 124));
             if (hintRow >= 0)
-                Draw(_hints, 144, 20, 0, 16, new Rectangle(0, hintRow * 40, 288, 40));
+                Draw(_hints, 144, 20, 0, wrapped ? 30 : 16, new Rectangle(0, hintRow * 40, 288, 40));
         }
 
         public void Dispose()
         {
-            foreach (var sprite in new[] { _dial, _spoke, _fans, _portraits, _smallPortraits, _names, _hints, _skiff, _fishing })
+            foreach (var sprite in new[] { _dial, _spoke, _fans, _portraits, _smallPortraits, _names, _hints, _tabs, _icons })
                 if (sprite != ContentService.Textures.Error) sprite?.Dispose();
         }
     }

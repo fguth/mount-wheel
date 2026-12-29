@@ -89,6 +89,17 @@ namespace Quoxdoo.UI
 
     internal sealed class PixelCheckbox : Checkbox
     {
+        public override void RecalculateLayout()
+        {
+            base.RecalculateLayout();
+            if (string.IsNullOrEmpty(_text)) return;
+            // The host sizes its caption with the 14px font. At fractional
+            // scales the nearest baked font can be wider than that estimate.
+            float scale = GameService.Graphics.UIScaleMultiplier;
+            var width = PixelText.Font(14, scale).MeasureString(_text).Width;
+            _size.X = 22 + (int)Math.Ceiling(width / scale);
+        }
+
         protected override void Paint(SpriteBatch batch, Rectangle bounds)
         {
             string caption = _text;
@@ -96,8 +107,8 @@ namespace Quoxdoo.UI
             finally { _text = caption; }
             if (string.IsNullOrEmpty(caption)) return;
             float scale = GameService.Graphics.UIScaleMultiplier;
-            var area = PixelText.Rect(this, new Rectangle(20, 0, LabelRegion.X, Height), scale);
-            var font = PixelText.Fit(caption, PixelText.Font(14, scale), area.Width);
+            var area = PixelText.Rect(this, new Rectangle(20, 0, Width - 20, Height), scale);
+            var font = PixelText.Font(14, scale);
             PixelText.Draw(batch, this, caption, font, area, _textColor, shadow: false, batchScale: scale);
         }
     }

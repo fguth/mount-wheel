@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Wheel.cs;../WheelInput.cs;../MountContext.cs;../WheelLayout.cs;../WheelDrag.cs;../MountBindings.cs" />
+    <Compile Include="../Wheel.cs;../WheelInput.cs;../MountContext.cs;../WheelLayout.cs;../WheelDrag.cs;../MountBindings.cs;../MasteryLayout.cs" />
     <PackageReference Include="Gw2Sharp" Version="1.7.4" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.0.1641" />
   </ItemGroup>

@@ -67,8 +67,15 @@ namespace MountSelector
                     }
                     int endX = X + (int)Math.Round(size * .65 * Math.Sin(i * arc));
                     int endY = Y - (int)Math.Round(size * .65 * Math.Cos(i * arc));
-                    Expect(Frame(wheel, false, endX, endY, size: size) == items[i] && Closed(wheel),
-                        "release beyond rim " + scenario);
+                    Frame(wheel, true, endX, endY, size: size);
+                    Expect(wheel.Selected == -1 && wheel.Highlight == null && wheel.Show &&
+                           Frame(wheel, false, endX, endY, size: size) == null && Closed(wheel),
+                        "leaving the rim clears the hover and cancels on release " + scenario);
+                    Frame(wheel, true, size: size, roster: () => items);
+                    int insideX = X + (int)Math.Round(size * .43 * Math.Sin(i * arc));
+                    int insideY = Y - (int)Math.Round(size * .43 * Math.Cos(i * arc));
+                    Expect(Frame(wheel, false, insideX, insideY, size: size) == items[i] && Closed(wheel),
+                        "release-only flick inside the rim " + scenario);
                 }
             }
         }
@@ -182,7 +189,9 @@ namespace MountSelector
             Frame(edge, true, 0);
             Frame(edge, true, 19);
             Expect(edge.Selected == -1, "travel below four percent near left edge");
-            Expect(Frame(edge, false, 20) == Four[3], "intentional motion near edge");
+            Expect(Frame(edge, false, 29) == null, "clamped wheel ignores movement outside the gold rim");
+            Frame(edge, true, 0);
+            Expect(Frame(edge, false, 30) == Four[3], "intentional motion onto the gold rim");
         }
 
         private static void Interruptions()
@@ -225,6 +234,7 @@ namespace MountSelector
             if (args.Length != 0) throw new ArgumentException("Unexpected command.");
             Rosters();
             LayoutChecks.Run();
+            MasteryChecks.Run();
             ContextChecks.Run();
             BehaviorChecks.Run();
             InputChecks.Run();
