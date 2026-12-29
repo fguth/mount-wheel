@@ -1,6 +1,6 @@
-**Hold the middle mouse button to open the wheel.** Release over a mount to ride or a mastery to use it. Release outside the wheel to cancel.
+**Switch from Jackal to Griffon in one motion.** Hold **middle mouse**, point at your next mount, and release. A quick click dismounts you. Release outside the wheel to cancel.
 
-Already riding? Press to dismount. Keep holding to switch mounts in one motion.
+Drag your favorite mounts into place and hide the ones you rarely ride. Use the outer ring to **start fishing** or **summon your skiff**. With **1.9**, you can also **set a Jade Bot waypoint**, **scan for rifts**, and move the mastery icons around the rim.
 
 ![The pointer highlights Griffon under a starry sky in Guild Wars 2.](https://raw.githubusercontent.com/fguth/mount-wheel/main/Listing/griffon-hover.png)
 
@@ -38,6 +38,7 @@ In **Behavior**, set **Hold to open** to a mouse button or keyboard key. **Quick
 
 - **Masteries** need their own GW2 shortcuts. Use **Set Jade Bot Waypoint** and **Scan for Rift** for the two side icons. The shared **Activate Mastery Skill** key won’t work.
 - **Fishing and Skiff** use elevation to estimate when you’re near water. Try **Always** at a high dock or inland lake.
-- **Dimmed mounts** show a reason when you hover. GW2 still controls combat restrictions and cooldowns.
+- **Dimmed icons** stay in place. Hover to check their status. Releasing over one closes the wheel.
+- **Scan for Rift** works in combat. In **1.9.6**, scans made from the wheel show an estimated eight-second recharge. GW2 handles the actual cooldown.
 
 No extra account or API key is required. [More on account unlocks and Skyscale combat](https://github.com/fguth/mount-wheel#mounting-in-combat)

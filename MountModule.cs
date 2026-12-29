@@ -187,6 +187,8 @@ namespace MountSelector
         private WheelView _view;
         private readonly WheelInput _input = new WheelInput();
         private Func<Mount[]> _roster;
+        private Func<Mount, Hint> _binding;
+        private readonly RiftRecharge _riftRecharge = new RiftRecharge();
         private double _lastUpdate;
         private readonly MountHistory _history = new MountHistory();
 
@@ -203,6 +205,7 @@ namespace MountSelector
             _wheel.Cancel();
             _input.Reset();
             _roster = Roster;
+            _binding = _options.Status;
             _view = new WheelView(_wheel, ModuleParameters.ContentsManager);
             base.OnModuleLoaded(e);
         }
@@ -210,7 +213,7 @@ namespace MountSelector
         private Mount[] Roster()
         {
             var result = _options.GetLayout(_unlocks?.Current).Items;
-            if (result.Length == 0 && Offered() == Mastery.None &&
+            if (result.Length == 0 && ReadMasteries().Visible == Mastery.None &&
                 GameService.Gw2Mumble.PlayerCharacter.CurrentMount == MountType.None)
                 Notify(_unlocks?.Current?.Count == 0 ? "No mounts unlocked." : "Add a mount to the wheel.");
             return _options.Contextual.Value ? _context.Filter(result) : result;
@@ -224,12 +227,14 @@ namespace MountSelector
                    link.IsAvailable && link.Info.IsGameFocused && link.TimeSinceTick.TotalSeconds < .5;
         }
 
-        private bool CanSelect()
+        private bool CanSelect(bool dismounting = false)
         {
             var mouse = GameService.Input.Mouse;
             // In Action Camera mode GW2 handles the physical button itself.
             // Never treat a camera drag as the hidden reticle.
-            bool pointer = _options.ActionCamera.Value
+            // The wheel can retain a hold through a hidden cursor during the
+            // transition. The final shortcut check still requires normal input.
+            bool pointer = _options.ActionCamera.Value || (dismounting && !mouse.CursorIsVisible)
                 ? mouse.State.LeftButton == ButtonState.Released && mouse.State.RightButton == ButtonState.Released
                 : mouse.CursorIsVisible;
             return !GameService.Overlay.InterfaceHidden && !GameService.Gw2Mumble.UI.IsMapOpen &&
@@ -249,6 +254,7 @@ namespace MountSelector
             var riding = player.CurrentMount;
             if (_history.Observe(player.Name, riding))
             {
+                _riftRecharge.Reset();
                 _context.Reset();
                 _wheel.Cancel();
             }
@@ -256,7 +262,8 @@ namespace MountSelector
                 _options.Fishing.Value != SkiffMode.Off || _options.Jade.Value || _options.Rift.Value)
             {
                 var pos = player.Position;
-                _context.Update(now, link.CurrentMap.Id, link.CurrentMap.Type, pos.X, pos.Y, pos.Z);
+                _context.Update(now, link.CurrentMap.Id, link.CurrentMap.Type, pos.X, pos.Y, pos.Z,
+                    link.CurrentMap.IsCompetitiveMode);
             }
             else _context.Reset();
             return riding;
@@ -265,15 +272,15 @@ namespace MountSelector
         private static void Notify(string message) =>
             ScreenNotification.ShowNotification(message, ScreenNotification.NotificationType.Info, duration: 4);
 
-        private Mastery Offered()
+        private MasteryState ReadMasteries()
         {
             bool Bound(Mount m) => _options.KeysByMount[m].Value.PrimaryKey != Keys.None;
             var result = Mastery.None;
-            if (_context.OfferSkiff(_options.Skiff.Value) && Bound(Mount.Skiff)) result |= Mastery.Skiff;
-            if (_context.OfferFishing(_options.Fishing.Value) && Bound(Mount.Fishing)) result |= Mastery.Fishing;
-            if (_context.OfferJade && _options.Jade.Value && Bound(Mount.Jade)) result |= Mastery.Jade;
-            if (_context.OfferRift && _options.Rift.Value && Bound(Mount.Rift)) result |= Mastery.Rift;
-            return result;
+            if (Bound(Mount.Skiff)) result |= Mastery.Skiff;
+            if (Bound(Mount.Fishing)) result |= Mastery.Fishing;
+            if (_options.Jade.Value && Bound(Mount.Jade)) result |= Mastery.Jade;
+            if (_options.Rift.Value && Bound(Mount.Rift)) result |= Mastery.Rift;
+            return _context.Skills(result, _options.Fishing.Value, _options.Skiff.Value, _unlocks?.Locked ?? Mastery.None);
         }
 
         protected override void Update(GameTime gameTime)
@@ -286,7 +293,7 @@ namespace MountSelector
             var keyboard = GameService.Input.Keyboard;
             var source = _options.Button.Value;
             var key = _options.HoldKey.Value;
-            bool available = fresh && CanSelect() &&
+            bool available = fresh && CanSelect(_wheel.Dismounting(now)) &&
                 !(GameService.Input.Mouse.ActiveControl is WheelEditor editor && editor.BlocksGameplay) &&
                 (source != Trigger.Keyboard || !keyboard.State.IsKeyDown(key) || _options.HoldProblem(key) == null);
             bool valid = _input.Read(source, key, mouse, keyboard.State, available, keyboard.TextFieldIsActive(),
@@ -311,14 +318,12 @@ namespace MountSelector
             var riding = ObservePlayer(now, fresh);
             var behavior = new WheelBehavior(_options.QuickTap.Value, _options.CenterLast.Value, _options.ActionCamera.Value);
             var combat = fresh ? ReadCombat() : default;
+            var skills = fresh ? ReadMasteries() : default;
             var choice = _wheel.Step(valid, held, mouse.X, mouse.Y,
                 screen.Width, screen.Height, size, _roster, riding, now, behavior, _history.Last,
                 GameService.Input.Mouse.CursorIsVisible, _stroke.Active, combat,
-                fresh ? Offered() : Mastery.None, _options.Positions);
-            var hint = _wheel.Highlight == null ? Hint.Choose :
-                combat.HintFor(_wheel.Highlight, _options.Status(_wheel.Highlight));
-            if (!_wheel.Available(_wheel.Highlight)) hint = Hint.Unavailable;
-            _view.Display(now, hint, _options.Motion.Value, combat);
+                skills.Eligible, _options.Positions, skills.Visible, _binding, _riftRecharge.RemainingMs(now));
+            _view.Display(now, _options.Motion.Value);
             if (choice == null) return;
 
             // A dismount is emitted on the down edge only. A ride requires
@@ -326,14 +331,19 @@ namespace MountSelector
             bool dismount = riding != MountType.None;
             if (!HasPlayer() || !CanSelect() || keyboard.TextFieldIsActive() ||
                 GameService.Gw2Mumble.PlayerCharacter.CurrentMount != riding ||
-                (choice.IsMastery && (dismount || (Offered() & choice.Skill) == 0)) ||
-                (!dismount && ReadCombat().Blocks(choice)))
+                (dismount && choice.IsMastery) ||
+                (!dismount && new WheelAvailability(ReadCombat(), ReadMasteries().Eligible, _stroke.Active, _binding,
+                    _riftRecharge.RemainingMs(now)).Blocks(choice)))
             {
                 _wheel.Cancel();
                 return;
             }
             var shortcut = _options.Shortcut(choice, dismount);
-            if (shortcut != null && _stroke.Begin(shortcut, now)) return;
+            if (shortcut != null && _stroke.Begin(shortcut, now))
+            {
+                _riftRecharge.Sent(choice, now);
+                return;
+            }
             _wheel.Cancel();
             Notify(shortcut != null ? "Release other keys." :
                 dismount ? "Set a dismount key." :
@@ -341,7 +351,8 @@ namespace MountSelector
         }
 
         private MountCombat ReadCombat() => new MountCombat(GameService.Gw2Mumble.PlayerCharacter.IsInCombat,
-            GameService.Gw2Mumble.CurrentMap.Type, _unlocks?.CombatLaunch);
+            GameService.Gw2Mumble.CurrentMap.Type, _unlocks?.CombatLaunch,
+            GameService.Gw2Mumble.CurrentMap.Id, GameService.Gw2Mumble.CurrentMap.IsCompetitiveMode);
 
         protected override void Unload()
         {
@@ -350,6 +361,7 @@ namespace MountSelector
             _wheel.Cancel();
             _context.Reset();
             _history.Observe(null, MountType.None);
+            _riftRecharge.Reset();
             _view?.Dispose();
             _view = null;
             _unlocks?.Dispose();

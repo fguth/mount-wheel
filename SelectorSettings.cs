@@ -184,9 +184,9 @@ namespace MountSelector
                     i => prefs.Skiff.Value = (SkiffMode)i, label).BasicTooltipText = water;
                 var visibility = new[] { "Auto", "Off" };
                 Choice(Mount.Jade.Name, x, FirstRow + 2 * step, width, visibility, prefs.Jade.Value ? 0 : 1,
-                    i => prefs.Jade.Value = i == 0, label).BasicTooltipText = "Auto shows the waypoint on open-world ground when a key is set.";
+                    i => prefs.Jade.Value = i == 0, label).BasicTooltipText = "Set a key to show it. Use on open-world ground outside combat.";
                 Choice(Mount.Rift.Name, x, FirstRow + 3 * step, width, visibility, prefs.Rift.Value ? 0 : 1,
-                    i => prefs.Rift.Value = i == 0, label).BasicTooltipText = "Auto shows the scan outside PvP and WvW when a key is set.";
+                    i => prefs.Rift.Value = i == 0, label).BasicTooltipText = "Scan in the open world, even in combat. Wheel scans show an estimated recharge.";
                 for (int i = 0; i < MountBindings.MasteryOrder.Length; i++)
                     new SkillIcon(art, MountBindings.MasteryOrder[i]) { Location = new Point(0, FirstRow - 7 + step * i), Parent = this };
             }

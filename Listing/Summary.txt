@@ -1,1 +1,1 @@
-Switch mounts with one button. Hold to open the wheel, then release over a mount or mastery. Drag icons to put your favorites within reach.
+Switch mounts with one button. Customize a wheel of up to nine mounts, start fishing, or summon your skiff. Version 1.9 adds Jade Waypoint, Scan for Rift, and draggable mastery icons.

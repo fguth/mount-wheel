@@ -1,8 +1,8 @@
 # Quoxdoo's Mount Wheel
 
-**Hold the middle mouse button to open the wheel.** Release over a mount to ride or a mastery to use it. Release outside the wheel to cancel.
+**Switch from Jackal to Griffon in one motion.** Hold **middle mouse**, point at your next mount, and release. A quick click dismounts you. Release outside the wheel to cancel.
 
-Already riding? Press to dismount. Keep holding to switch mounts in one motion.
+Drag your favorite mounts into place and hide the ones you rarely ride. Use the outer ring to **start fishing** or **summon your skiff**. With **1.9**, you can also **set a Jade Bot waypoint**, **scan for rifts**, and move the mastery icons around the rim.
 
 [Install through Blish HUD](https://blishhud.com/modules/?module=fguth.mountselector) · No extra account or API key required.
 
@@ -48,29 +48,31 @@ For **Action Camera**, bind the same button or key to **Disable Action Camera** 
 
 Assign each skill its own key in **F11 → Control Options → Mastery Skills**. The shared **Activate Mastery Skill** binding won’t work. All four icons appear in the editor so you can plan your layout. In game, an unbound skill stays hidden.
 
-| GW2 action | Default position | When the icon appears |
+| GW2 action | Default position | When you can use it |
 | --- | --- | --- |
-| Set Jade Bot Waypoint | Left | On open-world ground |
-| Scan for Rift | Right | Outside PvP and WvW |
-| Start Fishing | Bottom left | Near water, with footing on land or a skiff |
-| Summon Skiff | Bottom right | Near water, including while swimming at the surface |
+| Set Jade Bot Waypoint | Left | On open-world ground outside combat |
+| Scan for Rift | Right | In the open world, even in combat |
+| Start Fishing | Bottom left | Outside combat, on land or an anchored skiff |
+| Summon Skiff | Bottom right | Outside combat, on land or swimming at the surface |
 
-Choose **Off** in **Masteries** to hide an icon without losing its key. GW2 checks unlocks, cooldowns and local restrictions.
+Dimmed icons stay in place. Hover to check their status. Releasing over one closes the wheel. Choose **Off** in **Masteries** to hide an icon without losing its key.
+
+After you use **Scan for Rift** from the wheel, its icon counts down the [estimated eight-second recharge](https://wiki.guildwars2.com/wiki/Scan_for_Rift). Blish can’t see casts made outside the wheel or confirm that a cast succeeded. GW2 checks cooldowns and local restrictions.
 
 ## Fishing and Skiff
 
-**Near water** uses elevation, so try **Always** at a high dock or inland lake. While swimming at the surface, Fishing disappears and Skiff stays in its spot. You still cast and reel in each catch yourself.
+**Near water** uses elevation, so try **Always** at a high dock or inland lake. While swimming at the surface, Fishing dims and Skiff stays available. You still cast and reel in each catch yourself.
 
 ## Mounting in combat
 
-Hover over a dimmed portrait to see why it’s unavailable. **In combat** means you need to leave combat to use it.
+Hover over a dimmed portrait to check its status. **In combat** means you need to leave combat to use it.
 
 Skyscale uses its regular shortcut. GW2 requires [Combat Launch](https://wiki.guildwars2.com/wiki/Combat_Launch) and handles the three-minute recharge.
 
 - **Train Combat Launch** means you need tier 5 of Flight Training.
 - **Check Combat Launch** means the wheel couldn’t verify your training. You can still try.
 
-For automatic checks, enable **Mounts → Use account mounts**. In Blish HUD, allow **Account** and **Unlocks** to hide locked mounts, plus **Progression** to check Combat Launch.
+For automatic checks, enable **Mounts → Use account mounts**. In Blish HUD, allow **Account** and **Unlocks** to hide locked mounts, plus **Progression** to check Combat Launch and mastery unlocks.
 
 ## How it was made
 

@@ -10,16 +10,16 @@ using Gw2Sharp.WebApi.V2.Models;
 namespace MountSelector
 {
     // Blish handles account selection and permissions. Keep only the active
-    // account's mount IDs and Combat Launch status, in memory.
+    // account's mount IDs and relevant skill flags in memory.
     internal sealed class MountUnlocks : IDisposable
     {
         private readonly Gw2ApiManager _api;
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private TimeSpan _nextRead;
         private Task<IReadOnlyCollection<string>> _pending;
-        private Task<bool?> _masteries;
+        private Task<WheelTraining> _masteries;
         private IReadOnlyCollection<string> _current;
-        private bool? _combatLaunch;
+        private WheelTraining _training;
         private bool _readMounts, _readMasteries;
         private CancellationTokenSource _cancel;
         private int _tokenChanged;
@@ -27,7 +27,9 @@ namespace MountSelector
 
         // Null means use the manual list. An empty response is a valid account.
         internal IReadOnlyCollection<string> Current => Volatile.Read(ref _tokenChanged) == 0 ? _current : null;
-        internal bool? CombatLaunch => Volatile.Read(ref _tokenChanged) == 0 ? _combatLaunch : null;
+        private WheelTraining Training => Volatile.Read(ref _tokenChanged) == 0 ? _training : null;
+        internal bool? CombatLaunch => Training?.CombatLaunch;
+        internal Mastery Locked => Training?.Locked ?? Mastery.None;
 
         internal MountUnlocks(Gw2ApiManager api)
         {
@@ -68,7 +70,7 @@ namespace MountSelector
             {
                 var result = _masteries.GetAwaiter().GetResult();
                 _masteries = null;
-                if (result.HasValue) _combatLaunch = result;
+                if (result != null) _training = result;
                 else _nextRead = _clock.Elapsed + TimeSpan.FromMinutes(1);
             }
             if (_pending != null || _masteries != null) return;
@@ -79,7 +81,7 @@ namespace MountSelector
             _nextRead = _clock.Elapsed + TimeSpan.FromMinutes(5);
             _cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             if (mounts) _pending = ReadAsync(_cancel.Token);
-            if (masteries) _masteries = ReadCombatLaunchAsync(_cancel.Token);
+            if (masteries) _masteries = ReadTrainingAsync(_cancel.Token);
         }
 
         private async Task<IReadOnlyCollection<string>> ReadAsync(CancellationToken cancellation)
@@ -96,12 +98,35 @@ namespace MountSelector
             }
         }
 
-        private async Task<bool?> ReadCombatLaunchAsync(CancellationToken cancellation)
+        private async Task<WheelTraining> ReadTrainingAsync(CancellationToken cancellation)
         {
             try
             {
-                var tracks = await _api.Gw2ApiClient.V2.Account.Masteries.GetAsync(cancellation).ConfigureAwait(false);
-                return tracks.Any(track => MountCombat.GrantsCombatLaunch(track.Id, track.Level));
+                var account = _api.Gw2ApiClient.V2.Account;
+                var result = new WheelTraining();
+                var tracks = await account.Masteries.GetAsync(cancellation).ConfigureAwait(false);
+                foreach (var track in tracks) result.Track(track.Id, track.Level);
+                if (result.NeedsRiftCheck || result.NeedsWaterCheck)
+                {
+                    try
+                    {
+                        var profile = await account.GetAsync(cancellation).ConfigureAwait(false);
+                        result.CheckExpansions(profile.Access.List.Select(a => a.RawValue).ToArray());
+                    }
+                    catch (Exception) { /* Unknown expansion access is not a lock. */ }
+                }
+                if (result.NeedsWaterCheck && !cancellation.IsCancellationRequested)
+                {
+                    try
+                    {
+                        var progress = await account.Achievements.GetAsync(cancellation).ConfigureAwait(false);
+                        if (progress.Any())
+                            result.WaterAchievements(progress.Any(a => a.Id == 6232 && a.Done),
+                                progress.Any(a => a.Id == 6422 && a.Done));
+                    }
+                    catch (Exception) { /* Keep the confirmed training even without achievements. */ }
+                }
+                return result;
             }
             catch (Exception)
             {
@@ -118,7 +143,7 @@ namespace MountSelector
             _pending = null;
             _masteries = null;
             _current = null;
-            _combatLaunch = null;
+            _training = null;
             _nextRead = TimeSpan.Zero;
         }
 

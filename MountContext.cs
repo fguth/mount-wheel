@@ -8,13 +8,15 @@ namespace MountSelector
     // snapshot so combat never shifts the portraits under the pointer.
     internal readonly struct MountCombat
     {
-        private readonly bool _active, _wvw;
+        private readonly bool _active, _wvw, _pvp;
         private readonly bool? _combatLaunch;
 
-        internal MountCombat(bool active, MapType map, bool? combatLaunch = null)
+        internal MountCombat(bool active, MapType map, bool? combatLaunch = null, int mapId = 0, bool competitive = false)
         {
             _active = active;
             _wvw = MountContext.IsWvw(map);
+            _pvp = !_wvw && (competitive || mapId == 350 || map == MapType.Pvp ||
+                map == MapType.Tournament || map == MapType.UserTournament || map == MapType.Gvg);
             _combatLaunch = combatLaunch;
         }
 
@@ -24,9 +26,11 @@ namespace MountSelector
 
         internal Hint HintFor(Mount mount, Hint shortcut = Hint.Release)
         {
-            if (!_active || mount == null) return shortcut;
-            if (_wvw) return Hint.InCombat;
-            if (mount == Mount.Rift) return shortcut;
+            if (mount == null) return shortcut;
+            if (_active && _wvw) return Hint.InCombat;
+            if (_pvp || (_wvw && mount.Id != "warclaw")) return Hint.Unavailable;
+            if (!_active || mount == Mount.Rift) return shortcut;
+            if (mount.IsMastery) return Hint.InCombat;
             if (mount.Id != "skyscale")
                 return mount.Id == "warclaw" || mount.Id == "skimmer" ? shortcut : Hint.InCombat;
             if (_combatLaunch == false) return Hint.TrainLaunch;
@@ -39,7 +43,108 @@ namespace MountSelector
         internal bool Blocks(Mount mount)
         {
             var hint = HintFor(mount);
-            return hint == Hint.InCombat || hint == Hint.TrainLaunch;
+            return hint == Hint.InCombat || hint == Hint.TrainLaunch || hint == Hint.Unavailable;
+        }
+    }
+
+    // MumbleLink doesn't report the cast result or cooldown. Only estimate
+    // recharge for a Scan for Rift shortcut actually sent by this wheel.
+    internal sealed class RiftRecharge
+    {
+        private const int DurationMs = 8000;
+        private double _until;
+
+        internal void Sent(Mount item, double now)
+        {
+            if (item == Mount.Rift) _until = now + DurationMs;
+        }
+
+        internal void Reset() => _until = 0;
+        internal int RemainingMs(double now) => now >= _until ? 0 : (int)Math.Ceiling(_until - now);
+        internal static string Label(int ms) => ms <= 0 ? "" : ms < 1000 ? "<1s" : $"{ms / 1000}s";
+    }
+
+    // The same decision drives the glow, center hint, release and final key
+    // check. A disabled item still owns its hit area and cannot select a mount.
+    internal readonly struct WheelAvailability
+    {
+        private readonly MountCombat _combat;
+        private readonly Mastery _blocked;
+        private readonly bool _waiting;
+        private readonly Func<Mount, Hint> _binding;
+        internal readonly int RiftRemainingMs;
+
+        internal WheelAvailability(MountCombat combat, Mastery eligible, bool waiting, Func<Mount, Hint> binding,
+                                   int riftRemainingMs = 0)
+        {
+            _combat = combat;
+            _blocked = Mastery.All & ~eligible;
+            _waiting = waiting;
+            _binding = binding;
+            RiftRemainingMs = riftRemainingMs;
+        }
+
+        internal Hint HintFor(Mount item)
+        {
+            if (item == null) return Hint.Choose;
+            var hint = _combat.HintFor(item, _binding?.Invoke(item) ?? Hint.Release);
+            if (Disabled(hint)) return hint;
+            if (_waiting || (_blocked & item.Skill) != 0) return Hint.Unavailable;
+            return item == Mount.Rift && RiftRemainingMs > 0 ? Hint.Recharging : hint;
+        }
+
+        internal static bool Disabled(Hint hint) =>
+            hint != Hint.Release && hint != Hint.CombatLaunch && hint != Hint.CheckLaunch;
+
+        internal bool Blocks(Mount item) => item != null && Disabled(HintFor(item));
+    }
+
+    // Built off the UI thread and published only after a successful API read.
+    // Fishing and Skiff upgrades are sufficient but not required for the base skills.
+    internal sealed class WheelTraining
+    {
+        private Mastery _known;
+        internal bool CombatLaunch { get; private set; }
+        internal Mastery Locked { get; private set; } = Mastery.Jade;
+        internal bool NeedsWaterCheck => ((_known | Locked) & (Mastery.Skiff | Mastery.Fishing)) != (Mastery.Skiff | Mastery.Fishing);
+        internal bool NeedsRiftCheck => (_known & Mastery.Rift) == 0;
+
+        internal void Track(int id, int level)
+        {
+            if (level < 0) return;
+            if (MountCombat.GrantsCombatLaunch(id, level)) CombatLaunch = true;
+            if (id == 33 && level >= 2) Locked &= ~Mastery.Jade;
+            if (id == 38) _known |= Mastery.Rift;
+            if (id == 29) _known |= Mastery.Skiff;
+            if (id == 31) _known |= Mastery.Fishing;
+        }
+
+        // The API lists achievements with progress. Only check for missing
+        // one-step unlocks after a successful, complete response.
+        internal void WaterAchievements(bool fishing, bool skiff)
+        {
+            if (!fishing && (_known & Mastery.Fishing) == 0) Locked |= Mastery.Fishing;
+            if (!skiff && (_known & Mastery.Skiff) == 0) Locked |= Mastery.Skiff;
+        }
+
+        internal void CheckExpansions(string[] access)
+        {
+            // Janthir and later expansions have alternate routes to Rift scanning.
+            if (NeedsRiftCheck && access.Length != 0 && !access.Contains("JanthirWilds") &&
+                !access.Contains("VisionsOfEternity")) Locked |= Mastery.Rift;
+            if (access.Length != 0 && !access.Contains("EndOfDragons"))
+                Locked |= (Mastery.Fishing | Mastery.Skiff) & ~_known;
+        }
+    }
+
+    internal readonly struct MasteryState
+    {
+        internal readonly Mastery Visible, Eligible;
+
+        internal MasteryState(Mastery visible, Mastery eligible)
+        {
+            Visible = visible;
+            Eligible = eligible & visible;
         }
     }
 
@@ -49,7 +154,7 @@ namespace MountSelector
     {
         private enum Terrain { Ground, Wvw, Surface, Underwater, Air }
         private Terrain _terrain;
-        private bool _masteryMap, _openWorld;
+        private bool _masteryMap, _openWorld, _hasPosition;
         private float _elevation;
         private int _sampleMap;
         private double _sampleTime;
@@ -60,7 +165,7 @@ namespace MountSelector
         internal void Reset()
         {
             _terrain = Terrain.Ground;
-            _masteryMap = _openWorld = false;
+            _masteryMap = _openWorld = _hasPosition = false;
             _sampleMap = 0;
             _descendingSamples = 0;
         }
@@ -79,12 +184,27 @@ namespace MountSelector
         // A fishing pole needs footing on land or on an anchored skiff.
         internal bool OfferFishing(SkiffMode mode) => _terrain != Terrain.Surface && OfferSkiff(mode);
 
-        // Mumble doesn't report waypoint cooldowns or active rifts. GW2 is
-        // responsible for those checks when the player releases the trigger.
+        // Scanning in a zone without an active rift can list the active maps.
+        // Mumble does not expose a per-skill cooldown or active rift rotation.
         internal bool OfferJade => _openWorld && _terrain == Terrain.Ground;
-        internal bool OfferRift => _masteryMap;
+        internal bool OfferRift => _openWorld;
 
-        internal void Update(double nowMs, int mapId, MapType mapType, float x, float y, float z)
+        internal MasteryState Skills(Mastery configured, SkiffMode fishing, SkiffMode skiff, Mastery locked)
+        {
+            bool ShowWater(SkiffMode mode) => mode == SkiffMode.Always ||
+                (mode == SkiffMode.NearWater && _hasPosition && _elevation <= 6f);
+            var visible = configured;
+            if (!ShowWater(fishing)) visible &= ~Mastery.Fishing;
+            if (!ShowWater(skiff)) visible &= ~Mastery.Skiff;
+            var usable = visible & ~locked;
+            if (!OfferFishing(fishing)) usable &= ~Mastery.Fishing;
+            if (!OfferSkiff(skiff)) usable &= ~Mastery.Skiff;
+            if (!OfferJade) usable &= ~Mastery.Jade;
+            if (!OfferRift) usable &= ~Mastery.Rift;
+            return new MasteryState(visible, usable);
+        }
+
+        internal void Update(double nowMs, int mapId, MapType mapType, float x, float y, float z, bool competitive = false)
         {
             if (mapId <= 0 || float.IsNaN(z) || float.IsInfinity(z) ||
                 float.IsNaN(x) || float.IsInfinity(x) || float.IsNaN(y) || float.IsInfinity(y))
@@ -97,8 +217,12 @@ namespace MountSelector
             bool wvw = IsWvw(mapType);
             double elapsed = nowMs - _sampleTime;
             if (_sampleMap != mapId || elapsed < 0 || elapsed > 350) Reset();
-            _masteryMap = !wvw && mapType != MapType.Pvp;
-            _openWorld = mapType == MapType.Public;
+            _hasPosition = true;
+            // Heart of the Mists reports Public. Water skills can also work in
+            // PvE instances with fishable water (e.g. guild halls).
+            bool pve = !competitive && mapId != 350;
+            _openWorld = pve && mapType == MapType.Public;
+            _masteryMap = _openWorld || (pve && mapType == MapType.Instance);
             _elevation = z;
             // Only infer swimming below sea level. Elevated lakes and the
             // shallow margin around a shoreline keep the ordinary wheel.

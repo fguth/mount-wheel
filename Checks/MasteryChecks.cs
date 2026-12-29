@@ -119,8 +119,131 @@ namespace MountSelector
             }
         }
 
+        private static void LiveAvailability()
+        {
+            var fight = new MountCombat(true, MapType.Public);
+            foreach (var layout in new[] { MasteryLayout.Default, MasteryLayout.Default.Move(1, 13) })
+            for (int i = 0; i < Mount.Masteries.Length; i++)
+            {
+                var item = Mount.Masteries[i];
+                var wheel = new Wheel();
+                double a = layout.Angle(i);
+                int dx = (int)Math.Round(265 * Math.Sin(a)), dy = -(int)Math.Round(265 * Math.Cos(a));
+                Mount Frame(bool held, bool aim, bool combat, Mastery usable = Mastery.All) =>
+                    wheel.Step(true, held, 500 + (aim ? dx : 0), 500 + (aim ? dy : 0), 1000, 1000, 480,
+                        () => Mount.All, MountType.None, combat: combat ? fight : default,
+                        eligible: usable, layout: layout, visible: Mastery.All);
+
+                Frame(false, false, false);
+                Frame(true, false, false);
+                Frame(true, true, true);
+                bool scan = item == Mount.Rift;
+                Expect(wheel.Show && wheel.Highlight == item && wheel.Available(item) == scan &&
+                    wheel.Availability.HintFor(item) == (scan ? Hint.Release : Hint.InCombat),
+                    item.Name + " combat hint and target");
+                Expect(Frame(false, true, true) == (scan ? item : null), item.Name + " combat release");
+                Frame(true, false, true);
+                Frame(true, true, true);
+                Expect(Frame(false, true, false) == item, item.Name + " combat ended on release");
+                Frame(true, false, false, Mastery.None);
+                Frame(true, true, false, Mastery.None);
+                Expect(wheel.Shows(item) && wheel.Highlight == item && !wheel.Available(item) &&
+                    Frame(false, true, false, Mastery.None) == null, item.Name + " locked and no fallback");
+            }
+            foreach (var reason in new[] { Hint.CheckKey, Hint.SetKey })
+            {
+                var blocked = new WheelAvailability(fight, Mastery.All, false, _ => reason);
+                Expect(blocked.Blocks(Mount.Rift) && blocked.Blocks(Mount.All[2]) &&
+                    blocked.HintFor(Mount.Rift) == reason, "invalid keys override a usable action");
+            }
+            var waiting = new WheelAvailability(fight, Mastery.All, true, null);
+            Expect(waiting.Blocks(Mount.Rift) && waiting.Blocks(Mount.All[2]), "wait for confirmed dismount");
+            foreach (var area in new[] { new MountCombat(false, MapType.Public, mapId: 350),
+                         new MountCombat(true, MapType.Public, competitive: true), new MountCombat(false, MapType.Pvp) })
+                Expect(area.Blocks(Mount.Rift) && Array.TrueForAll(Mount.All, area.Blocks), "PvP overrides PvE rules");
+            var wvw = new MountCombat(false, MapType.RedBorderlands, competitive: true);
+            Expect(wvw.Blocks(Mount.Rift) && !wvw.Blocks(Mount.All[2]) && wvw.Blocks(Mount.All[0]),
+                "only Warclaw in WvW");
+        }
+
+        private static void Recharge()
+        {
+            var timer = new RiftRecharge();
+            var wheel = new Wheel();
+            Mount Frame(int now, bool held, int x, bool combat = true) =>
+                wheel.Step(true, held, x, 500, 1000, 1000, 480, () => Mount.All, MountType.None, now,
+                    combat: new MountCombat(combat, MapType.Public), eligible: Mastery.All,
+                    riftRemainingMs: timer.RemainingMs(now));
+            Frame(0, false, 500);
+            Frame(10, true, 500);
+            Frame(20, true, 765);
+            Expect(Frame(30, false, 850) == null && timer.RemainingMs(30) == 0, "aim and cancel");
+            Frame(40, true, 500);
+            var scan = Frame(100, false, 765);
+            Expect(scan == Mount.Rift, "combat scan");
+            timer.Sent(scan, 100);
+            timer.Sent(Mount.Jade, 150);
+            Expect(timer.RemainingMs(100) == 8000 && RiftRecharge.Label(timer.RemainingMs(150)) == "7s" &&
+                RiftRecharge.Label(timer.RemainingMs(8099.9)) == "<1s" && RiftRecharge.Label(timer.RemainingMs(8100)) == "",
+                "timer shows remaining whole seconds, never zero while blocked");
+            Frame(200, true, 500);
+            Frame(300, true, 765);
+            Expect(wheel.Highlight == Mount.Rift && wheel.Availability.HintFor(Mount.Rift) == Hint.Recharging &&
+                !wheel.Available(Mount.Rift) && wheel.Available(Mount.All[2]), "only the scan recharges");
+            Expect(Frame(400, false, 765, false) == null && !wheel.Open, "leaving combat cannot bypass timer");
+            Frame(7900, true, 500);
+            Frame(8099, true, 765);
+            Expect(!wheel.Available(Mount.Rift) && Frame(8100, false, 765) == Mount.Rift, "expires on release");
+            timer.Sent(Mount.Rift, 8100);
+            timer.Reset();
+            Expect(timer.RemainingMs(8200) == 0, "character change clears the estimate");
+        }
+
+        private static void TrainingAndTerrain()
+        {
+            var trained = new WheelTraining();
+            trained.Track(33, 1);
+            trained.Track(36, 3);
+            Expect(trained.Locked == Mastery.Jade && !trained.CombatLaunch, "incomplete training");
+            trained.Track(33, 2);
+            trained.Track(36, 4);
+            trained.Track(38, 0);
+            trained.Track(29, 0);
+            trained.Track(31, 0);
+            Expect(trained.Locked == Mastery.None && trained.CombatLaunch && !trained.NeedsRiftCheck &&
+                !trained.NeedsWaterCheck, "trained skills require no fallback lookups");
+            var baseSkills = new WheelTraining();
+            baseSkills.CheckExpansions(new[] { "EndOfDragons", "JanthirWilds" });
+            baseSkills.WaterAchievements(fishing: true, skiff: false);
+            Expect(baseSkills.Locked == (Mastery.Jade | Mastery.Skiff), "alternate Rift access and basic fishing");
+            var core = new WheelTraining();
+            core.CheckExpansions(new[] { "GuildWars2" });
+            Expect(core.Locked == Mastery.All && !core.NeedsWaterCheck, "no expansion access");
+
+            var context = new MountContext();
+            MasteryState At(float z, MapType type = MapType.Public, int map = 15, Mastery locked = Mastery.None)
+            {
+                context.Update(100, map, type, 0, 0, z);
+                return context.Skills(Mastery.All, SkiffMode.Always, SkiffMode.Always, locked);
+            }
+            Expect(At(1).Eligible == Mastery.All && At(1, locked: Mastery.Jade).Eligible == (Mastery.All & ~Mastery.Jade),
+                "training changes on land");
+            var swim = At(-.5f);
+            Expect(swim.Visible == Mastery.All && swim.Eligible == (Mastery.Rift | Mastery.Skiff), "surface");
+            Expect(At(-2).Eligible == Mastery.Rift, "no placement underwater");
+            Expect(At(1, MapType.Instance).Eligible == (Mastery.Skiff | Mastery.Fishing), "instance");
+            Expect(At(1, map: 350).Eligible == Mastery.None && At(1, MapType.Pvp).Eligible == Mastery.None,
+                "competitive areas");
+            At(20);
+            var hidden = context.Skills(Mastery.All & ~Mastery.Jade, SkiffMode.Off, SkiffMode.NearWater, Mastery.None);
+            Expect(hidden.Visible == Mastery.Rift && hidden.Eligible == Mastery.Rift, "off, unbound and far from water");
+        }
+
         internal static void Run()
         {
+            LiveAvailability();
+            Recharge();
+            TrainingAndTerrain();
             BoundedSelection();
             PairedWaterTabs();
             var start = MasteryLayout.Default;

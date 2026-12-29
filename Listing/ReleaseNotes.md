@@ -1,6 +1,6 @@
-**Quoxdoo's Mount Wheel 1.9.4**
+**Quoxdoo's Mount Wheel 1.9.6**
 
-- Add Jade Waypoint and Scan for Rift to your wheel. Set their keys in GW2 under **Mastery Skills**, then import them in **Shortcuts**.
-- Drag outer icons around the rim in **Masteries**. Fishing and Skiff move together and slide aside when another icon needs their spot.
-- Release over empty space to cancel. Moving past a mastery no longer selects the mount behind it.
-- Reorder mounts in the larger **Mounts** editor. Choose your wheel button and quick release action in **Behavior**.
+- Hold to switch mounts even while GW2 is still confirming your dismount. You can also open the wheel again immediately after a click.
+- Releasing over a dimmed icon or empty space closes the wheel without triggering another action.
+- Mounts and masteries update as combat starts or ends. Unavailable actions stay in place while you aim.
+- Use **Scan for Rift** in combat. Scans made from the wheel show an estimated eight-second recharge.

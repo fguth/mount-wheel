@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "name": "Quoxdoo's Mount Wheel",
   "namespace": "fguth.mountselector",
-  "version": "1.9.4",
+  "version": "1.9.6",
   "package": "MountSelector.dll",
   "description": "Hold to open the wheel. Release over a mount or mastery to use it. Already riding? Press to dismount or keep holding to switch.",
   "contributors": [
@@ -24,7 +24,7 @@
     },
     "progression": {
       "optional": true,
-      "details": "Check Combat Launch for mounting your Skyscale in combat."
+      "details": "Check Combat Launch and mastery unlocks for the wheel."
     }
   },
   "url": "https://blishhud.com/modules/?module=fguth.mountselector"

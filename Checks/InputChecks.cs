@@ -111,6 +111,23 @@ namespace MountSelector
             Expect(Frame(z, ms: Wheel.TapMs, x: 640) == null && wheel.Highlight == mounts[1], "aim with cursor visible");
             Expect(Frame(ms: 300, visible: false) == mounts[1] && !wheel.Open, "camera snap uses final visible aim");
             Expect(Frame(ms: 301, visible: false) == null, "single mount on keyboard release");
+            foreach (var source in new[] { Trigger.MiddleButton, Trigger.Mouse4, Trigger.Mouse5 })
+            {
+                var down = buttons[(int)source];
+                Frame(source: source, ms: 400);
+                Frame(source: source, ms: 410);
+                Expect(Frame(source: source, mouse: down, riding: MountType.Raptor, ms: 420) == mounts[0],
+                    source + " dismounts on press");
+                Frame(source: source, riding: MountType.Raptor, ms: 450);
+                Expect(Frame(source: source, mouse: down, riding: MountType.Raptor, ms: 460) == null &&
+                    Frame(source: source, mouse: down, ms: 680, x: 640) == null && wheel.Show &&
+                    Frame(source: source, ms: 700, x: 640) == mounts[1], source + " click then immediately hold");
+                Frame(source: source, focus: false, ms: 710);
+                Frame(source: source, ms: 720);
+                Expect(Frame(source: source, mouse: down, ms: 730) == null && wheel.Show,
+                    source + " one clean release rearms after focus returns");
+                Frame(source: source, ms: 740);
+            }
             Console.WriteLine($"Quoxdoo's Mount Wheel passed {_checks} input checks.");
         }
     }

@@ -151,6 +151,7 @@ namespace MountSelector
             Frame(5600, true);
             Expect(Frame(5650, false) == raptor, "ordinary first slot on next press");
             MountedGestures();
+            DismountTransitions();
             SkyscaleCombat();
             SkiffGestures();
             FishingGestures();
@@ -413,8 +414,9 @@ namespace MountSelector
             Expect(wheel.Show && wheel.Highlight == null && Frame(870, false) == null,
                 "no automatic center or favorite after dismount");
             Frame(900, true, ride);
-            Expect(Frame(1150, true, ride, 640) == null && !wheel.Open, "wait for Mumble dismount");
-            Expect(Frame(1200, true, x: 640, busy: true) == null && !wheel.Open, "no overlapping stroke");
+            Expect(Frame(1150, true, ride, 640) == null && wheel.Show && wheel.Highlight == griffon,
+                "aim while waiting for Mumble to confirm the dismount");
+            Expect(Frame(1200, true, x: 640, busy: true) == null && wheel.Show, "busy stroke does not hide the wheel");
             Frame(1250, true, x: 640);
             Expect(wheel.Show && Frame(1280, false, x: 360) == mounts[3], "last direction wins after delayed dismount");
             Frame(1300, true, ride);
@@ -432,8 +434,6 @@ namespace MountSelector
             Interrupt("missing shortcut", wheel.Cancel);
             Interrupt("Escape or lost focus", () => Frame(2100, true, allowed: false));
             Interrupt("unexpected ride", () => Frame(2100, true, MountType.Skimmer));
-            Interrupt("failed dismount", () => Frame(2800, true, ride));
-            Interrupt("late dismount", () => Frame(2800, true));
             Interrupt("resize", () => Frame(2100, true, width: 900));
             Interrupt("remount during hold", () => { Frame(2090, true); Frame(2130, true, ride); });
             Interrupt("lost focus while aiming", () => { Frame(2300, true); Frame(2310, true, allowed: false); });
@@ -447,8 +447,8 @@ namespace MountSelector
                 "Action Camera uses first visible origin and last visible aim");
             Frame(3500, true, ride, visible: false);
             Frame(3910, true, visible: false);
-            Expect(Frame(4000, true, x: 640) == null && !wheel.Show &&
-                Frame(4050, false, x: 640) == null, "no remount after cursor timeout");
+            Expect(Frame(4000, true, x: 640) == null && wheel.Show && wheel.X == 640 &&
+                Frame(4050, false, x: 640) == null, "delayed Action Camera cursor opens without an automatic remount");
             Frame(4100, true, ride, 0);
             Frame(4340, true, x: 0);
             Expect(wheel.Show && Frame(4400, false, x: 0) == null, "screen edge alone cannot remount");
@@ -484,6 +484,88 @@ namespace MountSelector
             Frame(6520, true, x: 640, fighting: true);
             Expect(wheel.Highlight == mounts[0] && Frame(6550, false, x: 640, fighting: true) == null,
                 "WvW combat blocks the same Warclaw remount");
+        }
+
+        private static void DismountTransitions()
+        {
+            var wheel = new Wheel();
+            var mounts = Mount.All.Take(4).ToArray();
+            const MountType ride = MountType.Raptor;
+            var options = new WheelBehavior(centerLast: true, actionCamera: true);
+            Mount Frame(int ms, bool held, MountType riding = MountType.None, int x = 500,
+                        bool busy = false, bool visible = true) =>
+                wheel.Step(true, held, x, 500, 1000, 1000, 480, () => mounts, riding, ms,
+                    options, mounts[0], visible, busy);
+
+            Frame(0, false, ride);
+            Expect(Frame(10, true, ride) == mounts[0], "one dismount on press");
+            Expect(Frame(210, true, ride, 640) == null && wheel.Show, "open at hold threshold with stale ride");
+            Expect(Frame(850, true, ride, 640) == null && wheel.Show, "keep aiming beyond the old dismount timeout");
+            Expect(Frame(1250, false, x: 640) == mounts[1], "on-foot confirmation on release still works");
+
+            Frame(1400, true, ride);
+            Frame(1700, true, ride, 640);
+            Expect(Frame(1800, false, ride, 640) == null && !wheel.Open && Frame(1840, false) == null,
+                "release before confirmation never toggles or queues another action");
+            Frame(2000, true, ride);
+            Frame(2020, false, ride, busy: true);
+            Expect(Frame(2030, true, ride, busy: true) == null && Frame(2110, true, ride) == null,
+                "re-press during dismount does not repeat the shortcut");
+            Expect(Frame(2240, true, x: 640) == null && wheel.Show && Frame(2280, false, x: 640) == mounts[1],
+                "rapid second press survives the first stroke and stale ride");
+            Frame(2300, true, ride);
+            Frame(2320, false, busy: true);
+            Expect(Frame(2330, true, busy: true) == null && wheel.Show && Frame(2420, false, x: 640) == mounts[1],
+                "fresh on-foot press while dismount key is still down");
+            Frame(2450, true, busy: true);
+            Expect(Frame(2460, false, x: 640, busy: true) == null && Frame(2480, false) == null,
+                "release during a busy stroke never queues a mount");
+
+            Frame(2500, true, ride);
+            Frame(2550, false, ride);
+            Expect(Frame(2600, true, ride) == null && Frame(2830, true, ride) == null && wheel.Show,
+                "stale mount after completed stroke does not trigger a second dismount");
+            Expect(Frame(2900, false) == null, "stale ride suppresses center remount");
+            Expect(Frame(3000, true, ride) == mounts[0], "confirmed new ride clears duplicate protection");
+            Frame(3040, false, ride);
+            Expect(Frame(4700, true, ride) == mounts[0], "later deliberate click can retry a failed dismount");
+            Frame(4770, true, ride, visible: false);
+            Expect(Frame(4950, true, x: 640) == null && wheel.Show && Frame(5000, false, x: 640) == mounts[1],
+                "brief cursor loss during dismount preserves the original aim");
+            Frame(5200, true, ride);
+            Frame(5420, true, ride, 640);
+            Expect(Frame(5500, true, MountType.Griffon, 640) == null && !wheel.Open &&
+                Frame(5550, false, x: 640) == null, "a different ride while aiming cancels the switch");
+
+            options = default;
+            Frame(5600, true, ride);
+            Frame(5810, true, ride, 640);
+            var snapshot = wheel.Items;
+            Expect(Frame(5850, true, visible: false) == null && !wheel.Show,
+                "hidden pointer during an ordinary dismount suspends aim");
+            mounts = new[] { mounts[0] };
+            Expect(Frame(5900, true, x: 640) == null && wheel.Show && wheel.Items == snapshot &&
+                Frame(5920, false, x: 640) == snapshot[1], "cursor recovery preserves layout and aim");
+            Frame(6000, true, ride);
+            Frame(6250, true, x: 640);
+            Frame(6260, true, visible: false);
+            Expect(Frame(6270, false, visible: false) == null && !wheel.Open &&
+                Frame(6280, true) == null && wheel.Show, "hidden release cancels but rearms the next hold");
+            Frame(6290, false);
+            Frame(6500, true, ride);
+            Frame(6720, true, ride, 640);
+            Expect(Frame(6730, true) == null && Frame(6800, false, ride, 640) == null,
+                "a remount on release cannot reuse the previous dismount");
+            foreach (var pending in new[] { ride, MountType.None })
+            {
+                Frame(8000, false, ride);
+                Frame(8010, true, ride);
+                Frame(8030, false, pending, visible: false);
+                Expect(Frame(8040, true, pending, busy: true, visible: false) == null && !wheel.Show &&
+                    Frame(8400, true, x: 400) == null && wheel.Show && wheel.X == 400 &&
+                    Frame(8500, false, x: 540) == mounts[0],
+                    "new hold begins before the cursor returns, last observed ride " + pending);
+            }
         }
     }
 }

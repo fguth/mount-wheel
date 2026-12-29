@@ -43,7 +43,9 @@ namespace MountSelector
                 (SupportedHold(key) && !modified && !keyboard.IsKeyDown(Keys.LeftWindows) &&
                  !keyboard.IsKeyDown(Keys.RightWindows)));
             bool same = _source == source && (source != Trigger.Keyboard || _key == key);
-            bool valid = ready && _ready && same;
+            // A single observed up after an interruption is enough to rearm.
+            // A button that was already held still cannot start a gesture.
+            bool valid = ready && same && (_ready || !held);
             _ready = ready;
             _source = source;
             _key = key;

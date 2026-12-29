@@ -14,9 +14,7 @@ namespace MountSelector
         private readonly Wheel _wheel;
         private int _previous = -1;
         private double _start, _hover, _now;
-        private Hint _hint;
         private bool _motion;
-        private MountCombat _combat;
 
         internal WheelView(Wheel wheel, ContentsManager content)
         {
@@ -30,12 +28,10 @@ namespace MountSelector
 
         protected override CaptureType CapturesInput() => CaptureType.None;
 
-        internal void Display(double now, Hint hint, bool motion, MountCombat combat)
+        internal void Display(double now, bool motion)
         {
-            _combat = combat;
             if (!_wheel.Show) { Visible = false; return; }
             _motion = motion;
-            _hint = hint;
             _now = now;
             if (!Visible)
             {
@@ -58,10 +54,10 @@ namespace MountSelector
         protected override void Paint(SpriteBatch batch, Rectangle bounds)
         {
             if (!_wheel.Show) return;
-            Art.Draw(batch, this, _wheel.Size, _wheel.Items, _wheel.Selected, _hint,
+            Art.Draw(batch, this, _wheel.Size, _wheel.Items, _wheel.Selected, _wheel.Availability.HintFor(_wheel.Highlight),
                 _motion ? Ease(_now - _start) : 1, _motion ? Ease(_now - _hover) : 1,
-                centerMount: _wheel.Highlight, combat: _combat, offset: new Point(_wheel.Left, _wheel.Top),
-                layout: _wheel.Layout, visible: _wheel.Visible, eligible: _wheel.Eligible);
+                centerMount: _wheel.Highlight, availability: _wheel.Availability, offset: new Point(_wheel.Left, _wheel.Top),
+                layout: _wheel.Layout, visible: _wheel.Visible);
         }
 
         protected override void DisposeControl()
@@ -109,9 +105,9 @@ namespace MountSelector
 
         internal void Draw(SpriteBatch batch, Control host, int size, Mount[] items, int selected, Hint hint,
                            double open = 1, double hover = 1, int dragged = -1, bool hiding = false,
-                           Mount centerMount = null, MountCombat combat = default,
+                           Mount centerMount = null, WheelAvailability availability = default,
                            Point offset = default, MasteryLayout layout = null,
-                           Mastery visible = Mastery.None, Mastery eligible = Mastery.All,
+                           Mastery visible = Mastery.None,
                            MasteryLayout dragOrigin = null)
         {
             int count = items.Length;
@@ -122,6 +118,16 @@ namespace MountSelector
             var center = bounds.Center;
             double scale = (double)size * ui / Wheel.ArtworkSize;
             var tint = Color.White * (float)(.72 + .28 * open);
+
+            void Countdown(double x, double y, bool overIcon)
+            {
+                int cx = center.X + (int)Math.Round(x * scale);
+                int cy = center.Y + (int)Math.Round(y * scale);
+                string time = RiftRecharge.Label(availability.RiftRemainingMs);
+                PixelText.Draw(batch, host, overIcon ? time : "Ready in " + time,
+                    PixelText.Font(overIcon ? 20 : 14, (float)scale, bold: overIcon),
+                    new Rectangle(cx - 50, cy - 15, 100, 30), new Color(255, 222, 156), HorizontalAlignment.Center);
+            }
 
             void Draw(Texture2D image, double width, double height, double x = 0, double y = 0,
                       Rectangle? source = null, double angle = 0, float alpha = 1, bool stationary = false)
@@ -142,7 +148,7 @@ namespace MountSelector
             }
 
             Draw(_dial, 480, 480);
-            if (selected >= 0 && !combat.Blocks(items[selected]))
+            if (selected >= 0 && !availability.Blocks(items[selected]))
                 Draw(_fans, 480, 480, source: Cell(count - 1, 480), angle: Wheel.Angle(selected, count));
             if (count > 1)
             {
@@ -158,8 +164,9 @@ namespace MountSelector
             {
                 double a = Wheel.Angle(i, count);
                 double x = Wheel.PortraitRadius * Math.Sin(a), y = -Wheel.PortraitRadius * Math.Cos(a);
-                bool blocked = combat.Blocks(items[i]);
-                bool unverified = combat.HintFor(items[i]) == Hint.CheckLaunch;
+                var status = availability.HintFor(items[i]);
+                bool blocked = WheelAvailability.Disabled(status);
+                bool unverified = status == Hint.CheckLaunch;
                 double width = i == selected && !blocked ? side * (1 + .08 * hover) : side;
                 Draw(atlas, width, width, x, y, Cell(items[i].Art, atlas.Width / 3),
                     alpha: i == dragged || blocked ? .32f : unverified ? .62f : i == selected ? 1 : .92f);
@@ -179,7 +186,8 @@ namespace MountSelector
                 if ((visible & action.Skill) == 0) continue;
                 double a = layout.Angle(i);
                 double x = MasteryLayout.Radius * Math.Sin(a), y = -MasteryLayout.Radius * Math.Cos(a);
-                bool blocked = (eligible & action.Skill) == 0 || combat.Blocks(action);
+                var status = availability.HintFor(action);
+                bool blocked = WheelAvailability.Disabled(status);
                 bool active = !blocked && centerMount == action;
                 // Highlight both linked frames while dragging, but keep the
                 // individual icon and center label under the pointer distinct.
@@ -191,7 +199,10 @@ namespace MountSelector
                 // Rotate the paint, never the icon. Both stay on their hit target while opening.
                 Draw(_tabs, 160, 96, x, y, frame, a - Math.PI, opacity, stationary: true);
                 double icon = 70 * (active ? 1 + .065 * hover : 1);
-                Draw(_icons, icon, icon, x, y, new Rectangle(i * 128, 0, 128, 128), alpha: opacity, stationary: true);
+                bool onCooldown = status == Hint.Recharging;
+                Draw(_icons, icon, icon, x, y, new Rectangle(i * 128, 0, 128, 128),
+                    alpha: onCooldown ? .14f : opacity, stationary: true);
+                if (onCooldown) Countdown(x, y, true);
             }
             if ((count == 0 && visible == Mastery.None) || dragged >= 0)
             {
@@ -208,8 +219,11 @@ namespace MountSelector
                 _ => -1
             };
             bool wrapped = row == 6 || row == 8 || row == 12 || row == 13;
-            Draw(_names, 144, 62, 0, hintRow < 0 ? 0 : wrapped ? -12 : -9, new Rectangle(0, row * 124, 288, 124));
-            if (hintRow >= 0)
+            bool hasHint = hintRow >= 0 || hint == Hint.Recharging;
+            Draw(_names, 144, 62, 0, !hasHint ? 0 : wrapped ? -12 : -9, new Rectangle(0, row * 124, 288, 124));
+            if (hint == Hint.Recharging)
+                Countdown(0, wrapped ? 30 : 16, false);
+            else if (hintRow >= 0)
                 Draw(_hints, 144, 20, 0, wrapped ? 30 : 16, new Rectangle(0, hintRow * 40, 288, 40));
         }
 
