@@ -1,58 +1,76 @@
 # Quoxdoo's Mount Wheel
 
-**Hold the middle mouse button, point at a mount and release to ride.** Already riding? Tap to dismount or keep holding to switch straight from your Jackal to your Griffon.
+**Hold the middle mouse button to open the wheel.** Release over a mount to ride or a mastery to use it. Release outside the wheel to cancel.
 
-In **1.8.3**, the same wheel lets you [equip your fishing rod or summon your skiff](#fishing-and-skiff) and tells you when your [Skyscale needs Combat Launch](#mounting-in-combat).
+Already riding? Press to dismount. Keep holding to switch mounts in one motion.
 
-![The pointer highlights the Griffon on the mount wheel under a starry sky in Guild Wars 2.](Listing/griffon-hover.png)
+[Install through Blish HUD](https://blishhud.com/modules/?module=fguth.mountselector) · No extra account or API key required.
 
-## Set up in three steps
+![The pointer highlights Griffon under a starry sky in Guild Wars 2.](Listing/griffon-hover.png)
 
-You can use [Quoxdoo's Mount Wheel](https://blishhud.com/modules/?module=fguth.mountselector) without an extra account or API key.
+## Set up once
 
-1. **Install in Blish HUD.** Open **Settings → Module Repo**, find **Quoxdoo's Mount Wheel** and click **Install**. Enable it under **Manage Modules**.
-2. **Export from GW2.** In **F11 → Control Options → Mounts**, give each mount you use its own keyboard shortcut. Leave middle mouse free. For Fishing and Skiff, set separate keys for **Start Fishing** and **Summon Skiff** under **Mastery Skills**. Click **Export** at the bottom of Control Options.
-3. **Import into Mount Wheel.** In the module’s **Shortcuts** tab, select **Read latest export**, review the keys and click **Apply**. If you change your GW2 shortcuts, repeat the export and import or double-click a key to edit it manually.
+1. In **Blish HUD → Module Repo**, install **Quoxdoo's Mount Wheel**. Enable it under **Manage Modules**.
+2. In GW2, open **F11 → Control Options**. Assign a separate key to each mount and mastery you use under **Mounts** and **Mastery Skills**. Leave middle mouse free, then click **Export**.
+3. In Mount Wheel, open **Shortcuts → Read latest export**. Review the keys and click **Apply**.
 
-Try it on foot with the cursor visible. By default, release in the center to cancel. While riding, you dismount as soon as you press the button, so releasing in the center leaves you on foot.
+These examples show **1.9.4** with sample keys. If you change a key in GW2, export again or double-click its entry in **Shortcuts** to match it.
+
+![Shortcuts with example keys for mounts and masteries and the Read latest export button.](Listing/1.9.4/shortcuts.png)
+
+## Reorder your mounts
+
+In **Mounts**, drag one portrait onto another to swap them. Here, Griffon takes Raptor’s spot at the top. Drop a portrait in the center to hide it, or click its tile to bring it back.
+
+![Griffon moves to the top of the wheel and swaps places with Raptor.](Listing/1.9.4/mounts-drag.gif)
+
+## Move your masteries
+
+In **Masteries**, drag an outer icon around the rim and release to place it. Here, Jade Waypoint moves to the bottom. Fishing and Skiff slide aside together.
+
+![Jade Waypoint moves from the left to the bottom as Fishing and Skiff move to the right.](Listing/1.9.4/masteries-drag.gif)
+
+Drag either water icon to move the pair. To cancel a mastery drag, release in the center. **Reset order** restores both rings and keeps your shortcuts.
+
+## Choose how the wheel opens
+
+In **Behavior**, set **Hold to open** to a mouse button or keyboard key. **Quick release** is optional. With **First on wheel** selected, press and release quickly on foot to ride your first mount. Keep holding to choose another.
+
+![Behavior with middle mouse set to open the wheel and First on wheel selected for Quick release.](Listing/1.9.4/behavior.png)
+
+**Quick release** is off by default. It triggers within 0.2 seconds if the pointer stays still. **Last mount in center** lets you hold the wheel open and release in the center to ride your previous mount.
+
+For **Action Camera**, bind the same button or key to **Disable Action Camera** in GW2. This shows the pointer while you hold the wheel open.
+
+[View still screenshots of a mount swap](Listing/1.9.4/mounts-drag.png) and [a mastery move](Listing/1.9.4/masteries-drag.png).
+
+## Mastery shortcuts
+
+Assign each skill its own key in **F11 → Control Options → Mastery Skills**. The shared **Activate Mastery Skill** binding won’t work. All four icons appear in the editor so you can plan your layout. In game, an unbound skill stays hidden.
+
+| GW2 action | Default position | When the icon appears |
+| --- | --- | --- |
+| Set Jade Bot Waypoint | Left | On open-world ground |
+| Scan for Rift | Right | Outside PvP and WvW |
+| Start Fishing | Bottom left | Near water, with footing on land or a skiff |
+| Summon Skiff | Bottom right | Near water, including while swimming at the surface |
+
+Choose **Off** in **Masteries** to hide an icon without losing its key. GW2 checks unlocks, cooldowns and local restrictions.
 
 ## Fishing and Skiff
 
-**At the shore**, hold the wheel open and point to either icon below the mounts. Its name appears in the center. Release over the **fish** on the left to equip your rod or the **sailboat** on the right to summon your skiff.
-
-![Fishing highlighted on the left, with Skiff on the right at the water’s edge.](Listing/shore-fishing.jpg)
-
-Here’s how the wheel changes with both shortcuts set to **Near water**.
-
-| Swimming at the surface | On higher ground |
-| --- | --- |
-| ![Skiff is the only icon below the wheel while swimming at the surface.](Listing/swimming-skiff.jpg) | ![Griffon highlighted on higher ground with only mount portraits visible.](Listing/land-griffon.jpg) |
-| Skiff moves to the center below the wheel. | Both icons disappear, leaving just your mounts. |
-
-In **Shortcuts**, choose when each icon appears. **Near water** uses your elevation, so try **Always** at a high dock or inland lake. **Off** hides the icon. You can use either shortcut on its own. An action without a key stays hidden.
-
-Fish from shore or the deck of an anchored skiff. You cast and reel in each catch yourself.
-
-## Make it yours
-
-- **Wheel** · Drag portraits to swap places. Click a mount to show or hide it.
-- **Shortcuts → Hold** · Choose a mouse button or select **Keyboard → Set hold key**. Pick one free key without modifiers. If your MMO mouse sends a keystroke, choose that same key.
-- **Behavior → Quick tap** · Choose a favorite to ride with a tap on foot. Hold to open the wheel as usual.
-- **Behavior → Last mount in center** · On foot, release in the center to ride your last mount again.
-- **Behavior → Action Camera** · Bind the same key or button to **Disable Action Camera** in GW2. Holding shows the cursor. Releasing returns you to aiming.
-
-If a shortcut such as `Shift + \` is missing, read your export again or double-click that mount’s key. Check the preview before applying, especially on non-US keyboards.
+**Near water** uses elevation, so try **Always** at a high dock or inland lake. While swimming at the surface, Fishing disappears and Skiff stays in its spot. You still cast and reel in each catch yourself.
 
 ## Mounting in combat
 
-Mounts blocked by combat dim in place. Hover over a portrait to see **In combat**.
+Hover over a dimmed portrait to see why it’s unavailable. **In combat** means you need to leave combat to use it.
 
-Your Skyscale uses its regular shortcut in combat. GW2 requires [Combat Launch](https://wiki.guildwars2.com/wiki/Combat_Launch) and handles the three-minute recharge. In **1.8.3**, hover over the Skyscale to check your mastery.
+Skyscale uses its regular shortcut. GW2 requires [Combat Launch](https://wiki.guildwars2.com/wiki/Combat_Launch) and handles the three-minute recharge.
 
 - **Train Combat Launch** means you need tier 5 of Flight Training.
 - **Check Combat Launch** means the wheel couldn’t verify your training. You can still try.
 
-For automatic checks, turn on **Wheel → Use account mounts**. In Blish HUD, allow **Account** and **Progression** for Combat Launch. Allow **Account** and **Unlocks** to hide locked mounts from the wheel and dim them in settings.
+For automatic checks, enable **Mounts → Use account mounts**. In Blish HUD, allow **Account** and **Unlocks** to hide locked mounts, plus **Progression** to check Combat Launch.
 
 ## How it was made
 
@@ -61,6 +79,8 @@ Quoxdoo designed the wheel and used AI to write the code and generate the mount 
 ## License
 
 The module source code and tests are available under the [MIT License](LICENSE). This license excludes the artwork, icons, screenshots and other media. Third-party dependencies keep their own licenses.
+
+Guild Wars 2 mastery icons © ArenaNet, LLC. Sources on the Guild Wars 2 Wiki include [Jade Bot](https://wiki.guildwars2.com/wiki/File:Jade_Bot-_Personal_Waypoint.png), [Scan for Rift](https://wiki.guildwars2.com/wiki/File:Scan_for_Rift.png), [Start Fishing](https://wiki.guildwars2.com/wiki/File:Start_Fishing.png) and [Summon Skiff](https://wiki.guildwars2.com/wiki/File:Summon_Skiff.png).
 
 ## Build from source
 

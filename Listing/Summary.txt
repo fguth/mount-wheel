@@ -1,1 +1,1 @@
-Switch mounts with one key or mouse button. Hold, point and release to ride. Tap to dismount. In 1.8.3, the same wheel lets you equip your fishing rod or summon your skiff near water.
+Switch mounts with one button. Hold to open the wheel, then release over a mount or mastery. Drag icons to put your favorites within reach.
