@@ -118,8 +118,8 @@ namespace MountSelector
                 Frame(source: source, ms: 410);
                 Expect(Frame(source: source, mouse: down, riding: MountType.Raptor, ms: 420) == mounts[0],
                     source + " dismounts on press");
-                Frame(source: source, riding: MountType.Raptor, ms: 450);
-                Expect(Frame(source: source, mouse: down, riding: MountType.Raptor, ms: 460) == null &&
+                Frame(source: source, ms: 475);
+                Expect(Frame(source: source, mouse: down, ms: 480) == null &&
                     Frame(source: source, mouse: down, ms: 680, x: 640) == null && wheel.Show &&
                     Frame(source: source, ms: 700, x: 640) == mounts[1], source + " click then immediately hold");
                 Frame(source: source, focus: false, ms: 710);

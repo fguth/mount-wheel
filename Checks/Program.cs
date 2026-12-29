@@ -114,8 +114,8 @@ namespace MountSelector
                 Expect(Mounted(true) == null && Mounted(false) == null, type + " held on startup");
                 Expect(Mounted(true) == current && !wheel.Show && Mounted(false) == null && Closed(wheel),
                     type + " dismount on press even for hidden mounts");
-                Expect(Mounted(false) == null && Mounted(true) == null && Mounted(true) == null,
-                    type + " immediate re-press on a stale ride never repeats a shortcut");
+                Expect(Mounted(false) == null && Mounted(true) == current && Mounted(true) == null,
+                    type + " continuing a hold never repeats a shortcut");
                 Expect(Frame(wheel, true, roster: NoWheel) == null && Frame(wheel, false, X + 150) == null &&
                     Closed(wheel), type + " no wheel or remount on release");
                 Expect(Frame(wheel, true) == null && wheel.Open && Frame(wheel, false, X + 150) == Four[1],

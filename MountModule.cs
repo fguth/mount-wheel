@@ -227,14 +227,12 @@ namespace MountSelector
                    link.IsAvailable && link.Info.IsGameFocused && link.TimeSinceTick.TotalSeconds < .5;
         }
 
-        private bool CanSelect(bool dismounting = false)
+        private bool CanSelect()
         {
             var mouse = GameService.Input.Mouse;
             // In Action Camera mode GW2 handles the physical button itself.
             // Never treat a camera drag as the hidden reticle.
-            // The wheel can retain a hold through a hidden cursor during the
-            // transition. The final shortcut check still requires normal input.
-            bool pointer = _options.ActionCamera.Value || (dismounting && !mouse.CursorIsVisible)
+            bool pointer = _options.ActionCamera.Value
                 ? mouse.State.LeftButton == ButtonState.Released && mouse.State.RightButton == ButtonState.Released
                 : mouse.CursorIsVisible;
             return !GameService.Overlay.InterfaceHidden && !GameService.Gw2Mumble.UI.IsMapOpen &&
@@ -293,7 +291,7 @@ namespace MountSelector
             var keyboard = GameService.Input.Keyboard;
             var source = _options.Button.Value;
             var key = _options.HoldKey.Value;
-            bool available = fresh && CanSelect(_wheel.Dismounting(now)) &&
+            bool available = fresh && CanSelect() &&
                 !(GameService.Input.Mouse.ActiveControl is WheelEditor editor && editor.BlocksGameplay) &&
                 (source != Trigger.Keyboard || !keyboard.State.IsKeyDown(key) || _options.HoldProblem(key) == null);
             bool valid = _input.Read(source, key, mouse, keyboard.State, available, keyboard.TextFieldIsActive(),
@@ -331,9 +329,8 @@ namespace MountSelector
             bool dismount = riding != MountType.None;
             if (!HasPlayer() || !CanSelect() || keyboard.TextFieldIsActive() ||
                 GameService.Gw2Mumble.PlayerCharacter.CurrentMount != riding ||
-                (dismount && choice.IsMastery) ||
-                (!dismount && new WheelAvailability(ReadCombat(), ReadMasteries().Eligible, _stroke.Active, _binding,
-                    _riftRecharge.RemainingMs(now)).Blocks(choice)))
+                (choice.IsMastery && (dismount || !CanUseMastery(choice, now))) ||
+                (!dismount && !choice.IsMastery && ReadCombat().Blocks(choice)))
             {
                 _wheel.Cancel();
                 return;
@@ -349,6 +346,10 @@ namespace MountSelector
                 dismount ? "Set a dismount key." :
                 _options.Status(choice) == Hint.SetKey ? $"Set a key for {choice.Name}." : $"Check the {choice.Name} key.");
         }
+
+        private bool CanUseMastery(Mount choice, double now) =>
+            !new WheelAvailability(ReadCombat(), ReadMasteries().Eligible, _binding,
+                _riftRecharge.RemainingMs(now)).Blocks(choice);
 
         private MountCombat ReadCombat() => new MountCombat(GameService.Gw2Mumble.PlayerCharacter.IsInCombat,
             GameService.Gw2Mumble.CurrentMap.Type, _unlocks?.CombatLaunch,

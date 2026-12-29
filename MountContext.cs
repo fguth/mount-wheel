@@ -51,35 +51,40 @@ namespace MountSelector
     // recharge for a Scan for Rift shortcut actually sent by this wheel.
     internal sealed class RiftRecharge
     {
-        private const int DurationMs = 8000;
+        private const int CastMs = 3500;
+        private const int RechargeMs = 8000;
         private double _until;
 
         internal void Sent(Mount item, double now)
         {
-            if (item == Mount.Rift) _until = now + DurationMs;
+            if (item == Mount.Rift) _until = now + CastMs + RechargeMs;
         }
 
         internal void Reset() => _until = 0;
         internal int RemainingMs(double now) => now >= _until ? 0 : (int)Math.Ceiling(_until - now);
-        internal static string Label(int ms) => ms <= 0 ? "" : ms < 1000 ? "<1s" : $"{ms / 1000}s";
+
+        // Count both phases from one monotonic timestamp, even when the
+        // wheel is closed. The cooldown number only appears after the cast.
+        internal static Hint Status(int ms) =>
+            ms > RechargeMs ? Hint.Scanning : ms > 0 ? Hint.Recharging : Hint.Release;
+        internal static string Label(int ms) =>
+            Status(ms) != Hint.Recharging ? "" : ms < 1000 ? "<1s" : $"{ms / 1000}s";
     }
 
-    // The same decision drives the glow, center hint, release and final key
-    // check. A disabled item still owns its hit area and cannot select a mount.
+    // Only per-item restrictions belong here. A pending dismount or key-up
+    // guards dispatch without making the whole roster look unavailable.
     internal readonly struct WheelAvailability
     {
         private readonly MountCombat _combat;
         private readonly Mastery _blocked;
-        private readonly bool _waiting;
         private readonly Func<Mount, Hint> _binding;
         internal readonly int RiftRemainingMs;
 
-        internal WheelAvailability(MountCombat combat, Mastery eligible, bool waiting, Func<Mount, Hint> binding,
+        internal WheelAvailability(MountCombat combat, Mastery eligible, Func<Mount, Hint> binding,
                                    int riftRemainingMs = 0)
         {
             _combat = combat;
             _blocked = Mastery.All & ~eligible;
-            _waiting = waiting;
             _binding = binding;
             RiftRemainingMs = riftRemainingMs;
         }
@@ -89,8 +94,8 @@ namespace MountSelector
             if (item == null) return Hint.Choose;
             var hint = _combat.HintFor(item, _binding?.Invoke(item) ?? Hint.Release);
             if (Disabled(hint)) return hint;
-            if (_waiting || (_blocked & item.Skill) != 0) return Hint.Unavailable;
-            return item == Mount.Rift && RiftRemainingMs > 0 ? Hint.Recharging : hint;
+            if ((_blocked & item.Skill) != 0) return Hint.Unavailable;
+            return item == Mount.Rift ? RiftRecharge.Status(RiftRemainingMs) : hint;
         }
 
         internal static bool Disabled(Hint hint) =>

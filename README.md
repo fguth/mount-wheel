@@ -57,7 +57,7 @@ Assign each skill its own key in **F11 → Control Options → Mastery Skills**.
 
 Dimmed icons stay in place. Hover to check their status. Releasing over one closes the wheel. Choose **Off** in **Masteries** to hide an icon without losing its key.
 
-After you use **Scan for Rift** from the wheel, its icon counts down the [estimated eight-second recharge](https://wiki.guildwars2.com/wiki/Scan_for_Rift). Blish can’t see casts made outside the wheel or confirm that a cast succeeded. GW2 checks cooldowns and local restrictions.
+After you use **Scan for Rift** from the wheel, hover over the icon to see **Scanning...** during the cast. The [eight-second recharge](https://wiki.guildwars2.com/wiki/Scan_for_Rift) starts after the estimated 3.5-second cast. Blish can’t see interruptions or casts made outside the wheel.
 
 ## Fishing and Skiff
 

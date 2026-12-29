@@ -1,6 +1,5 @@
-**Quoxdoo's Mount Wheel 1.9.6**
+**Quoxdoo's Mount Wheel 1.9.8**
 
-- Hold to switch mounts even while GW2 is still confirming your dismount. You can also open the wheel again immediately after a click.
-- Releasing over a dimmed icon or empty space closes the wheel without triggering another action.
-- Mounts and masteries update as combat starts or ends. Unavailable actions stay in place while you aim.
-- Use **Scan for Rift** in combat. Scans made from the wheel show an estimated eight-second recharge.
+- Restored the mount swap behavior from 1.8.3. Press to dismount, keep holding to open the wheel, then release over your next mount to ride it.
+- Fixed an issue that could ignore a quick second press or show every mount as unavailable during a swap.
+- **Scan for Rift** now shows **Scanning...** during the estimated 3.5-second cast. The eight-second recharge countdown starts after the cast.

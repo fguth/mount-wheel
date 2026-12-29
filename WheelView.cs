@@ -54,7 +54,7 @@ namespace MountSelector
         protected override void Paint(SpriteBatch batch, Rectangle bounds)
         {
             if (!_wheel.Show) return;
-            Art.Draw(batch, this, _wheel.Size, _wheel.Items, _wheel.Selected, _wheel.Availability.HintFor(_wheel.Highlight),
+            Art.Draw(batch, this, _wheel.Size, _wheel.Items, _wheel.Selected, _wheel.CenterHint,
                 _motion ? Ease(_now - _start) : 1, _motion ? Ease(_now - _hover) : 1,
                 centerMount: _wheel.Highlight, availability: _wheel.Availability, offset: new Point(_wheel.Left, _wheel.Top),
                 layout: _wheel.Layout, visible: _wheel.Visible);
@@ -119,12 +119,11 @@ namespace MountSelector
             double scale = (double)size * ui / Wheel.ArtworkSize;
             var tint = Color.White * (float)(.72 + .28 * open);
 
-            void Countdown(double x, double y, bool overIcon)
+            void StatusText(string text, double x, double y, bool overIcon = false)
             {
                 int cx = center.X + (int)Math.Round(x * scale);
                 int cy = center.Y + (int)Math.Round(y * scale);
-                string time = RiftRecharge.Label(availability.RiftRemainingMs);
-                PixelText.Draw(batch, host, overIcon ? time : "Ready in " + time,
+                PixelText.Draw(batch, host, text,
                     PixelText.Font(overIcon ? 20 : 14, (float)scale, bold: overIcon),
                     new Rectangle(cx - 50, cy - 15, 100, 30), new Color(255, 222, 156), HorizontalAlignment.Center);
             }
@@ -202,7 +201,7 @@ namespace MountSelector
                 bool onCooldown = status == Hint.Recharging;
                 Draw(_icons, icon, icon, x, y, new Rectangle(i * 128, 0, 128, 128),
                     alpha: onCooldown ? .14f : opacity, stationary: true);
-                if (onCooldown) Countdown(x, y, true);
+                if (onCooldown) StatusText(RiftRecharge.Label(availability.RiftRemainingMs), x, y, true);
             }
             if ((count == 0 && visible == Mastery.None) || dragged >= 0)
             {
@@ -219,10 +218,16 @@ namespace MountSelector
                 _ => -1
             };
             bool wrapped = row == 6 || row == 8 || row == 12 || row == 13;
-            bool hasHint = hintRow >= 0 || hint == Hint.Recharging;
+            string message = hint switch
+            {
+                Hint.Scanning => "Scanning...",
+                Hint.Recharging => "Ready in " + RiftRecharge.Label(availability.RiftRemainingMs),
+                _ => null
+            };
+            bool hasHint = hintRow >= 0 || message != null;
             Draw(_names, 144, 62, 0, !hasHint ? 0 : wrapped ? -12 : -9, new Rectangle(0, row * 124, 288, 124));
-            if (hint == Hint.Recharging)
-                Countdown(0, wrapped ? 30 : 16, false);
+            if (message != null)
+                StatusText(message, 0, wrapped ? 30 : 16);
             else if (hintRow >= 0)
                 Draw(_hints, 144, 20, 0, wrapped ? 30 : 16, new Rectangle(0, hintRow * 40, 288, 40));
         }

@@ -39,6 +39,6 @@ In **Behavior**, set **Hold to open** to a mouse button or keyboard key. **Quick
 - **Masteries** need their own GW2 shortcuts. Use **Set Jade Bot Waypoint** and **Scan for Rift** for the two side icons. The shared **Activate Mastery Skill** key won’t work.
 - **Fishing and Skiff** use elevation to estimate when you’re near water. Try **Always** at a high dock or inland lake.
 - **Dimmed icons** stay in place. Hover to check their status. Releasing over one closes the wheel.
-- **Scan for Rift** works in combat. In **1.9.6**, scans made from the wheel show an estimated eight-second recharge. GW2 handles the actual cooldown.
+- **Scan for Rift** works in combat. In **1.9.8**, the wheel shows **Scanning...** for an estimated 3.5 seconds before starting the eight-second recharge countdown. GW2 handles the actual cooldown.
 
 No extra account or API key is required. [More on account unlocks and Skyscale combat](https://github.com/fguth/mount-wheel#mounting-in-combat)

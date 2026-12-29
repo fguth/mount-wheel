@@ -9,7 +9,11 @@ namespace MountSelector
     internal enum WheelSize { Compact = 380, Regular = 480, Large = 580 }
     internal enum MountList { Automatic, Manual }
     internal enum SkiffMode { NearWater, Always, Off }
-    internal enum Hint { Release, SetKey, Choose, CheckKey, InCombat, TrainLaunch, CheckLaunch, CombatLaunch, Unavailable, Recharging }
+    internal enum Hint
+    {
+        Release, SetKey, Choose, CheckKey, InCombat, TrainLaunch, CheckLaunch, CombatLaunch,
+        Unavailable, Scanning, Recharging
+    }
 
     internal sealed class Mount
     {
@@ -93,15 +97,13 @@ namespace MountSelector
         // can be selected, never the mount facing the same direction.
         private const int MountRadius = 210;
         internal const int TapMs = 200;
-        // A second press can arrive before Mumble reports the first dismount.
-        // Limit duplicate toggles, never the time the player can keep aiming.
-        private const int DismountGuardMs = 1000;
+        private const int DismountWaitMs = 700;
         private const int CursorWaitMs = 350;
         private enum Phase { Disarmed, Ready, Pressed, Choosing }
         private Phase _phase;
-        private bool _cameraPress, _tapping, _hasCursor, _startedMounted, _aimPaused;
+        private bool _cameraPress, _tapping, _hasCursor, _startedMounted;
         private MountType _awaitingDismount;
-        private double _pressedAt, _dismountUntil;
+        private double _pressedAt;
         private int _pointerX, _pointerY;
         private Mount _tap, _center;
         private int _startX, _startY, _width, _height;
@@ -119,10 +121,10 @@ namespace MountSelector
         internal int ExtraWidth { get; private set; }
         internal Mount[] Items { get; private set; }
         internal bool Open => _phase == Phase.Choosing;
-        internal bool Show => Open && !_tapping && !_aimPaused;
-        internal bool Dismounting(double now) => now < _dismountUntil;
+        internal bool Show => Open && !_tapping;
         internal int Selected { get; private set; } = -1;
         internal Mount Highlight { get; private set; }
+        internal Hint CenterHint => Availability.HintFor(Highlight);
 
         private void Place(int requested, int width, int height)
         {
@@ -151,27 +153,19 @@ namespace MountSelector
 
         internal void Cancel()
         {
-            ClearGesture();
-            _awaitingDismount = MountType.None;
-            _dismountUntil = 0;
-        }
-
-        private void ClearGesture()
-        {
             Items = null;
             Visible = Mastery.None;
             Availability = default;
             _tap = _center = Highlight = null;
             Selected = -1;
             _phase = Phase.Disarmed;
-            _cameraPress = _tapping = _startedMounted = _hasCursor = _aimPaused = false;
+            _cameraPress = _tapping = _startedMounted = _hasCursor = false;
+            _awaitingDismount = MountType.None;
         }
 
         private void Rearm(bool camera)
         {
-            // Button-up ends the gesture, but the game may still report the
-            // same mount for a few frames after a successful dismount.
-            ClearGesture();
+            Cancel();
             _phase = Phase.Ready;
             _cameraPress = camera;
         }
@@ -184,36 +178,21 @@ namespace MountSelector
                             int riftRemainingMs = 0)
         {
             // A camera snap on release must use the last visible aim.
-            bool cameraRelease = _cameraPress && behavior.ActionCamera && !cursorVisible && Open && !_aimPaused && !held;
+            bool cameraRelease = _cameraPress && behavior.ActionCamera && !cursorVisible && Open && !held;
             if (cameraRelease)
             {
                 x = _pointerX;
                 y = _pointerY;
             }
             bool tracking = _phase == Phase.Pressed || Open;
-            bool settling = Dismounting(now);
-            bool hidden = !cursorVisible && !cameraRelease;
-            bool cursorTransition = settling && hidden &&
-                (tracking || !held || riding == MountType.None || riding == _awaitingDismount);
-            bool lostPointer = hidden && !cursorTransition && (!behavior.ActionCamera || _hasCursor);
-            if (!canSelect || lostPointer ||
+            if (!canSelect || (!cursorVisible && !cameraRelease && (!behavior.ActionCamera || _hasCursor)) ||
                 x < 0 || y < 0 || x >= width || y >= height || Math.Min(width, height) < 160 ||
                 (tracking && (_width != width || _height != height)) ||
-                (tracking && riding != MountType.None && riding != _awaitingDismount))
+                (Open && (riding != MountType.None || shortcutActive)))
             {
                 Cancel();
                 return null;
             }
-            if (riding != _awaitingDismount) _awaitingDismount = MountType.None;
-            if (cursorTransition && (tracking || !held))
-            {
-                // GW2 can hide the pointer during a dismount. Keep the wheel's
-                // origin and layout, but never act on stale aim.
-                if (held) _aimPaused = true;
-                else Rearm(behavior.ActionCamera);
-                return null;
-            }
-            _aimPaused = false;
             if (!Open)
             {
                 if (!held)
@@ -226,8 +205,7 @@ namespace MountSelector
                 if (_phase == Phase.Ready)
                 {
                     var current = Mount.Riding(riding);
-                    bool alreadySent = settling && current != null && riding == _awaitingDismount;
-                    if (riding != MountType.None && (current == null || (shortcutActive && !alreadySent)))
+                    if (shortcutActive || (riding != MountType.None && current == null))
                     {
                         Cancel();
                         return null;
@@ -238,25 +216,25 @@ namespace MountSelector
                     _phase = Phase.Pressed;
                     _cameraPress |= behavior.ActionCamera && !cursorVisible;
                     _startedMounted = current != null;
+                    _awaitingDismount = riding;
                     if (cursorVisible) SetOrigin(x, y);
                     // The down edge only dismounts. The caller cancels this hold
                     // if it could not send the shortcut.
-                    if (current != null && !alreadySent)
-                    {
-                        _awaitingDismount = riding;
-                        _dismountUntil = now + DismountGuardMs;
-                        return current;
-                    }
+                    if (current != null) return current;
                 }
 
                 double elapsed = now - _pressedAt;
-                if (!_hasCursor && !settling && elapsed > CursorWaitMs)
+                if ((!_hasCursor && elapsed > CursorWaitMs) ||
+                    (_awaitingDismount != MountType.None && elapsed > DismountWaitMs) ||
+                    (riding != MountType.None && riding != _awaitingDismount))
                 {
                     Cancel();
                     return null;
                 }
                 if (!_hasCursor && cursorVisible) SetOrigin(x, y);
-                if (!_hasCursor || (_startedMounted && elapsed < TapMs)) return null;
+                if (riding == MountType.None) _awaitingDismount = MountType.None;
+                if (!_hasCursor || shortcutActive || riding != MountType.None || (_startedMounted && elapsed < TapMs))
+                    return null;
 
                 var items = roster();
                 Visible = visible ?? eligible;
@@ -290,8 +268,7 @@ namespace MountSelector
             // normal gesture, even on the release frame or after backtracking.
             if (moved || now - _pressedAt >= TapMs) _tapping = false;
             bool inCenter = dx * dx + dy * dy < dead * dead;
-            Availability = new WheelAvailability(combat, eligible & Visible, riding != MountType.None || shortcutActive,
-                binding, riftRemainingMs);
+            Availability = new WheelAvailability(combat, eligible & Visible, binding, riftRemainingMs);
             double ax = dx * ArtworkSize / Size, ay = dy * ArtworkSize / Size;
             bool inDial = ax * ax + ay * ay <= MountRadius * MountRadius;
             var tab = moved && !inDial ? Layout.Hit(ax, ay, Visible) : null;
@@ -300,8 +277,6 @@ namespace MountSelector
             if (held) return null;
             // The wheel can be clamped away from the press near a screen edge.
             var choice = _tapping && inDial ? _tap : Highlight;
-            // Aiming never waits on a key-up or Mumble tick. Only a release
-            // confirmed on foot may send a new shortcut. Never defer it.
             if (!Available(choice)) choice = null;
             Rearm(cameraRelease);
             return choice;

@@ -152,12 +152,10 @@ namespace MountSelector
             }
             foreach (var reason in new[] { Hint.CheckKey, Hint.SetKey })
             {
-                var blocked = new WheelAvailability(fight, Mastery.All, false, _ => reason);
+                var blocked = new WheelAvailability(fight, Mastery.All, _ => reason);
                 Expect(blocked.Blocks(Mount.Rift) && blocked.Blocks(Mount.All[2]) &&
                     blocked.HintFor(Mount.Rift) == reason, "invalid keys override a usable action");
             }
-            var waiting = new WheelAvailability(fight, Mastery.All, true, null);
-            Expect(waiting.Blocks(Mount.Rift) && waiting.Blocks(Mount.All[2]), "wait for confirmed dismount");
             foreach (var area in new[] { new MountCombat(false, MapType.Public, mapId: 350),
                          new MountCombat(true, MapType.Public, competitive: true), new MountCombat(false, MapType.Pvp) })
                 Expect(area.Blocks(Mount.Rift) && Array.TrueForAll(Mount.All, area.Blocks), "PvP overrides PvE rules");
@@ -183,20 +181,30 @@ namespace MountSelector
             Expect(scan == Mount.Rift, "combat scan");
             timer.Sent(scan, 100);
             timer.Sent(Mount.Jade, 150);
-            Expect(timer.RemainingMs(100) == 8000 && RiftRecharge.Label(timer.RemainingMs(150)) == "7s" &&
-                RiftRecharge.Label(timer.RemainingMs(8099.9)) == "<1s" && RiftRecharge.Label(timer.RemainingMs(8100)) == "",
-                "timer shows remaining whole seconds, never zero while blocked");
+            Expect(RiftRecharge.Label(timer.RemainingMs(100)) == "" &&
+                RiftRecharge.Label(timer.RemainingMs(3599.9)) == "", "no countdown during the scan");
             Frame(200, true, 500);
             Frame(300, true, 765);
-            Expect(wheel.Highlight == Mount.Rift && wheel.Availability.HintFor(Mount.Rift) == Hint.Recharging &&
-                !wheel.Available(Mount.Rift) && wheel.Available(Mount.All[2]), "only the scan recharges");
-            Expect(Frame(400, false, 765, false) == null && !wheel.Open, "leaving combat cannot bypass timer");
-            Frame(7900, true, 500);
-            Frame(8099, true, 765);
-            Expect(!wheel.Available(Mount.Rift) && Frame(8100, false, 765) == Mount.Rift, "expires on release");
-            timer.Sent(Mount.Rift, 8100);
+            Expect(wheel.Highlight == Mount.Rift && !wheel.Available(Mount.Rift) &&
+                wheel.Available(Mount.All[2]), "only the scan is busy");
+            Expect(Frame(400, false, 765, false) == null && !wheel.Open, "no repeat scan during cast");
+            Frame(3500, true, 500);
+            Frame(3599, true, 765);
+            Expect(!wheel.Available(Mount.Rift) && wheel.CenterHint == Hint.Scanning, "still casting at 3499 ms");
+            Frame(3600, true, 765);
+            Expect(wheel.CenterHint == Hint.Recharging && RiftRecharge.Label(timer.RemainingMs(3600)) == "8s" &&
+                RiftRecharge.Label(timer.RemainingMs(3601)) == "7s", "countdown starts at cast completion");
+            Expect(Frame(8100, false, 765, false) == null, "still blocked eight seconds after the trigger");
+            Frame(11300, true, 500);
+            Frame(11599, true, 765);
+            Expect(!wheel.Available(Mount.Rift) && RiftRecharge.Label(timer.RemainingMs(11599.9)) == "<1s" &&
+                Frame(11600, false, 765) == Mount.Rift, "expires on release eight seconds after scan finishes");
+            timer.Sent(Mount.Rift, 11600);
             timer.Reset();
-            Expect(timer.RemainingMs(8200) == 0, "character change clears the estimate");
+            Expect(timer.RemainingMs(11700) == 0, "character change clears the estimate during a scan");
+            timer.Sent(Mount.Rift, 12000);
+            timer.Reset();
+            Expect(timer.RemainingMs(16000) == 0, "reset leaves no scheduled cooldown");
         }
 
         private static void TrainingAndTerrain()
